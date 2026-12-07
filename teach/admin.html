@@ -213,6 +213,7 @@
             <div style="font-size: 12px; font-weight: 900; color: #94a3b8; text-transform: uppercase; margin-bottom: 15px; padding-left: 20px;">Công cụ giảng dạy</div>
             <a class="admin-menu-item active" id="menu-vocab" onclick="switchAdminTab('vocab'); if(window.innerWidth<=768) toggleAdminLeftDrawer();"><i class="fa-solid fa-language"></i> Đấu Trường Từ Vựng</a>
             <a class="admin-menu-item" id="menu-baam" onclick="switchAdminTab('baam'); if(window.innerWidth<=768) toggleAdminLeftDrawer();"><i class="fa-solid fa-gift"></i> Hộp Quà Nhân Phẩm</a>
+            <a class="admin-menu-item" id="menu-monopoly" onclick="switchAdminTab('monopoly'); if(window.innerWidth<=768) toggleAdminLeftDrawer();"><i class="fa-solid fa-landmark"></i> Cờ Tỉ Phú Học Tập</a>
             <a class="admin-menu-item" id="menu-spin" onclick="switchAdminTab('spin'); if(window.innerWidth<=768) toggleAdminLeftDrawer();"><i class="fa-solid fa-dharmachakra"></i> Vòng Quay Định Mệnh</a>
             <a class="admin-menu-item" id="menu-tug" onclick="switchAdminTab('tug'); if(window.innerWidth<=768) toggleAdminLeftDrawer();"><i class="fa-solid fa-people-pulling"></i> Kéo Co Từ Vựng</a>
             <a class="admin-menu-item" id="menu-bomb" onclick="switchAdminTab('bomb'); if(window.innerWidth<=768) toggleAdminLeftDrawer();"><i class="fa-solid fa-bomb"></i> Bom Hẹn Giờ</a>
@@ -356,6 +357,48 @@
 
                     <button class="btn-admin" style="width: 100%; margin-top: 35px; background: #8b5cf6; padding: 15px;" onclick="syncBaamboozle()">
                         <i class="fa-solid fa-paper-plane"></i> TẠO GAME & GỬI QUA MÁY CHIẾU
+                    </button>
+                </div>
+            </div>
+
+            <div id="tab-monopoly" class="admin-tab">
+                <h1 class="admin-title">Cờ Tỉ Phú Học Tập</h1>
+                <div class="admin-card">
+                    <div style="padding: 14px 16px; margin-bottom: 22px; border-radius: 12px; background: rgba(20, 184, 166, 0.1); border: 1px solid #14b8a6; color: #0f766e;">
+                        <strong><i class="fa-solid fa-circle-info"></i> Cách chơi:</strong>
+                        Tạo người chơi và bộ câu hỏi bên dưới. Chọn xúc xắc ảo hoặc để giáo viên gieo xúc xắc thật rồi nhập kết quả.
+                        Trả lời đúng sẽ hiện lựa chọn mua đất hoặc bỏ qua.
+                        Bộ câu hỏi hiện được gửi cục bộ trong trình duyệt; chưa lưu lên đám mây.
+                    </div>
+
+                    <div class="input-group">
+                        <label for="monopoly-player-names">Tên người chơi hoặc đội (mỗi dòng một tên, từ 2 đến 6)</label>
+                        <textarea id="monopoly-player-names" class="admin-textarea" placeholder="Đội Mặt Trời&#10;Đội Mặt Trăng" style="min-height: 100px;">Đội 1
+Đội 2
+Đội 3
+Đội 4</textarea>
+                    </div>
+
+                    <div class="input-group" style="max-width: 260px;">
+                        <label for="monopoly-round-limit">Số lượt mỗi người</label>
+                        <input id="monopoly-round-limit" class="admin-input" type="number" value="8" min="1" max="30">
+                    </div>
+
+                    <div class="input-group" style="max-width: 420px;">
+                        <label for="monopoly-dice-mode">Cách gieo xúc xắc</label>
+                        <select id="monopoly-dice-mode" class="admin-select">
+                            <option value="virtual">Gieo xúc xắc ảo trên màn hình</option>
+                            <option value="physical">Giáo viên gieo xúc xắc thật</option>
+                        </select>
+                    </div>
+
+                    <div class="input-group">
+                        <label for="monopoly-questions">Câu hỏi và đáp án (mỗi dòng: Câu hỏi | Đáp án)</label>
+                        <textarea id="monopoly-questions" class="admin-textarea" placeholder="Thủ đô Việt Nam là gì? | Hà Nội&#10;2 + 2 bằng mấy? | 4" style="min-height: 220px;"></textarea>
+                    </div>
+
+                    <button class="btn-admin" type="button" onclick="syncMonopolyGame()" style="width: 100%; padding: 15px; background: #0f766e;">
+                        <i class="fa-solid fa-dice"></i> TẠO GAME & MỞ BÀN CỜ
                     </button>
                 </div>
             </div>
@@ -1009,7 +1052,7 @@
 
         window.addEventListener('DOMContentLoaded', () => {
             const hash = window.location.hash.replace('#', '');
-            const validTabs = ['vocab', 'baam', 'spin', 'tug', 'bomb', 'blast', 'unscram', 'racing', 'bingo', 'hiddenpicture'];
+            const validTabs = ['vocab', 'baam', 'monopoly', 'spin', 'tug', 'bomb', 'blast', 'unscram', 'racing', 'bingo', 'hiddenpicture'];
             if (validTabs.includes(hash)) switchAdminTab(hash);
             else switchAdminTab('vocab');
 
@@ -1202,6 +1245,60 @@ Honesty is the best policy. | Thật thà là phẩm chất quý giá nhất`;
             let orderArray = isRigged ? rawOrder.split(',').map(n => parseInt(n.trim()) - 1).filter(n => !isNaN(n) && n >= 0 && n < items.length) : [];
             localStorage.setItem('mhent_spin_cmd', JSON.stringify({ action: 'SYNC', payload: { items, isRigged, riggedOrder: orderArray }, rand: Math.random() }));
             showToast("Thành công!", `Đã gửi ${items.length} thành viên sang Vòng quay!`, "success");
+        };
+
+        window.syncMonopolyGame = function() {
+            const playerNames = document.getElementById('monopoly-player-names').value
+                .split(/\r?\n/).map(name => name.trim()).filter(Boolean);
+            if(playerNames.length < 2 || playerNames.length > 6) {
+                return showToast("Lỗi", "Cần nhập từ 2 đến 6 người chơi hoặc đội!", "error");
+            }
+
+            const roundLimit = Number(document.getElementById('monopoly-round-limit').value);
+            if(!Number.isInteger(roundLimit) || roundLimit < 1 || roundLimit > 30) {
+                return showToast("Lỗi", "Số lượt mỗi người phải từ 1 đến 30!", "error");
+            }
+
+            const lines = document.getElementById('monopoly-questions').value
+                .split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+            const questions = [];
+            const invalidLines = [];
+            lines.forEach((line, index) => {
+                const separator = line.indexOf('|');
+                if(separator <= 0 || separator === line.length - 1) {
+                    invalidLines.push(index + 1);
+                    return;
+                }
+                const q = line.slice(0, separator).trim();
+                const a = line.slice(separator + 1).trim();
+                if(q && a) questions.push({ q, a });
+                else invalidLines.push(index + 1);
+            });
+            if(invalidLines.length) {
+                return showToast("Lỗi", `Dòng ${invalidLines.join(', ')} cần có dạng Câu hỏi | Đáp án.`, "error");
+            }
+            if(questions.length === 0) {
+                return showToast("Lỗi", "Nhập ít nhất một câu hỏi kèm đáp án nhé!", "error");
+            }
+
+            const diceMode = document.getElementById('monopoly-dice-mode').value;
+            const payload = { playerNames, roundLimit, diceMode, questions };
+            try {
+                localStorage.setItem('mhent_monopoly_cmd', JSON.stringify({
+                    action: 'SYNC',
+                    payload,
+                    rand: Math.random()
+                }));
+            } catch(error) {
+                console.error("Unable to save the Monopoly setup locally.", error);
+                return showToast("Lỗi", "Không thể lưu dữ liệu ván chơi trong trình duyệt!", "error");
+            }
+
+            const gameWindow = window.open('/teach/monopoly', '_blank');
+            if(!gameWindow) {
+                return showToast("Đã lưu dữ liệu", "Trình duyệt chặn cửa sổ mới. Hãy cho phép pop-up rồi bấm Tạo game lại nhé!", "error");
+            }
+            showToast("Thành công!", `Đã gửi ${questions.length} câu hỏi và mở bàn cờ.`, "success");
         };
 
         window.syncBaamboozle = function() {

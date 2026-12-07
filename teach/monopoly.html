@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0ea5e9">
+    <link rel="canonical" href="https://www.mhentuniverse.com/teach/monopoly">
+    <title>Cờ Tỉ Phú Học Tập - MHEnt. Edu</title>
+    <link rel="manifest" href="/manifest.json">
+    <link rel="icon" type="image/png" sizes="48x48" href="/assets/icon-web.png">
+    <link rel="stylesheet" href="/css/style.css">
+    <link rel="stylesheet" href="/teach/teach-theme.css">
+    <link rel="stylesheet" href="/css/mhent-ui.css">
+    <link rel="stylesheet" href="/css/mhent-mobile.css">
+    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        :root { --game-accent: #14b8a6; --game-bg: #07151b; --card-bg: #10232c; }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            background: radial-gradient(circle at 50% 0, #12343a, var(--game-bg) 58%);
+            color: #e6fffb;
+            font-family: 'Nunito', sans-serif;
+        }
+        button { font: inherit; }
+        .page-shell { max-width: 1480px; margin: auto; padding: 18px 22px 40px; }
+        .topbar { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-bottom: 20px; }
+        .topbar h1 { margin: 0; font-size: clamp(22px, 3vw, 34px); font-weight: 900; }
+        .topbar h1 span { color: #5eead4; }
+        .back-link, .control-btn {
+            border: 1px solid #2b5960; border-radius: 12px; background: #102a32; color: #e6fffb;
+            padding: 10px 15px; font-weight: 800; cursor: pointer; text-decoration: none;
+        }
+        .back-link:hover, .control-btn:hover:not(:disabled) { border-color: #5eead4; transform: translateY(-1px); }
+        .game-layout { display: grid; grid-template-columns: minmax(0, 1fr) 310px; gap: 20px; align-items: start; }
+        .board-card, .side-card {
+            background: rgba(11, 31, 39, .92); border: 1px solid #1e454d; border-radius: 22px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, .28);
+        }
+        .board-card { padding: 16px; }
+        .board-scroll { overflow: auto; }
+        .board {
+            width: min(100%, 840px); min-width: 560px; aspect-ratio: 1; margin: auto;
+            display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
+            grid-template-rows: repeat(7, minmax(0, 1fr)); gap: 5px;
+        }
+        .tile {
+            position: relative; min-width: 0; padding: 5px 4px; display: flex; flex-direction: column;
+            align-items: center; justify-content: center; gap: 3px; text-align: center;
+            border: 1px solid #28515a; border-radius: 10px; background: #142d35; overflow: hidden;
+        }
+        .tile.property { border-top: 5px solid var(--district-color, #2dd4bf); }
+        .tile.start { background: #164e46; border-color: #2dd4bf; }
+        .tile.forest { background: #1d4730; border-color: #4ade80; }
+        .tile.event { background: #422b14; border-color: #fbbf24; }
+        .tile-name { font-size: clamp(8px, 1vw, 13px); line-height: 1.15; font-weight: 900; overflow-wrap: anywhere; }
+        .tile-value { color: #99f6e4; font-size: clamp(8px, .9vw, 12px); font-weight: 800; }
+        .tile-owner { color: #cbd5e1; font-size: clamp(7px, .8vw, 10px); overflow-wrap: anywhere; }
+        .tokens { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; min-height: 12px; }
+        .token {
+            width: 12px; height: 12px; border: 1px solid rgba(255,255,255,.9); border-radius: 50%;
+            box-shadow: 0 0 7px currentColor;
+        }
+        .board-center {
+            grid-area: 2 / 2 / 7 / 7; display: flex; flex-direction: column; justify-content: center;
+            align-items: center; gap: 10px; padding: 20px; text-align: center; border: 1px dashed #28616a;
+            border-radius: 18px; background: radial-gradient(circle, #12323a, #0b1c23 75%);
+        }
+        .board-center .center-mark { font-size: clamp(30px, 5vw, 58px); color: #5eead4; }
+        .board-center h2 { margin: 0; font-size: clamp(18px, 2.4vw, 30px); }
+        .board-center p { max-width: 440px; margin: 0; color: #a7c7c9; }
+        .side-card { padding: 18px; }
+        .current-turn { padding: 15px; margin-bottom: 14px; border: 1px solid #26736e; border-radius: 14px; background: #103c3b; }
+        .eyebrow { color: #99f6e4; font-size: 12px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
+        .current-turn h2 { margin: 4px 0; font-size: 22px; }
+        .current-turn p { margin: 0; color: #c6e8e4; }
+        .dice { margin: 12px auto; width: 68px; height: 68px; display: grid; place-items: center; border: 2px solid #5eead4; border-radius: 18px; background: #0c262c; color: #fff; font-size: 36px; font-weight: 900; }
+        .dice-entry { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 12px 0; color: #c6e8e4; font-weight: 800; }
+        .dice-entry input { width: 76px; padding: 8px; border: 1px solid #2b5960; border-radius: 10px; background: #0c262c; color: #fff; text-align: center; font-size: 20px; font-weight: 900; }
+        .control-btn { width: 100%; margin-top: 8px; background: #0f766e; border: 0; }
+        .control-btn.secondary { background: #243f48; border: 1px solid #385861; }
+        .control-btn:disabled { cursor: not-allowed; opacity: .45; transform: none; }
+        .player-list { display: grid; gap: 8px; margin-top: 18px; }
+        .player-row { padding: 10px; display: flex; align-items: center; gap: 9px; border: 1px solid #25434b; border-radius: 11px; background: #0d2028; }
+        .player-row.active { border-color: #5eead4; background: #12363a; }
+        .player-dot { width: 13px; height: 13px; flex: 0 0 auto; border-radius: 50%; }
+        .player-data { flex: 1; min-width: 0; }
+        .player-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 900; }
+        .player-meta { color: #a7c7c9; font-size: 12px; }
+        .notice { min-height: 46px; margin: 14px 0 0; padding: 11px; border-radius: 10px; background: #112a32; color: #b6d2d3; font-size: 13px; }
+        .waiting, .game-over {
+            max-width: 760px; margin: 8vh auto; padding: 38px; text-align: center;
+            border: 1px solid #1e454d; border-radius: 22px; background: var(--card-bg);
+        }
+        .waiting i { color: #5eead4; font-size: 42px; }
+        .waiting h2, .game-over h2 { margin-bottom: 8px; }
+        .modal {
+            position: fixed; inset: 0; z-index: 10000; display: none; align-items: center; justify-content: center;
+            padding: 18px; background: rgba(2, 10, 14, .88); backdrop-filter: blur(7px);
+        }
+        .modal.open { display: flex; }
+        .modal-card {
+            width: min(720px, 100%); max-height: 90vh; overflow: auto; padding: 26px;
+            border: 2px solid #2dd4bf; border-radius: 20px; background: #10232c; box-shadow: 0 25px 80px #0009;
+        }
+        .modal-card h2 { margin: 0 0 8px; color: #99f6e4; }
+        .modal-question { margin: 18px 0; font-size: clamp(20px, 3vw, 30px); font-weight: 900; line-height: 1.35; }
+        .modal-answer { display: none; margin: 12px 0; padding: 12px; border-radius: 10px; background: #123d32; color: #bbf7d0; font-weight: 800; }
+        .modal-answer.visible { display: block; }
+        .modal-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 16px; }
+        .modal-actions .control-btn { width: auto; flex: 1; min-width: 140px; }
+        .control-btn.correct { background: #059669; }
+        .control-btn.incorrect { background: #b91c1c; }
+        .score-list { display: grid; gap: 8px; margin: 20px 0; padding: 0; list-style: none; text-align: left; }
+        .score-list li { padding: 12px; border-radius: 10px; background: #17343c; }
+        [hidden] { display: none !important; }
+        @media (max-width: 950px) {
+            .game-layout { grid-template-columns: 1fr; }
+            .side-card { order: -1; }
+            .player-list { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+            .board { width: 100%; }
+        }
+        @media (max-width: 600px) {
+            .page-shell { padding: 12px 10px 28px; }
+            .topbar { align-items: flex-start; }
+            .topbar h1 { font-size: 20px; }
+            .back-link { padding: 8px 10px; font-size: 13px; white-space: nowrap; }
+            .board-card { padding: 8px; }
+            .board { min-width: 380px; gap: 3px; }
+            .tile { border-radius: 6px; padding: 2px; }
+            .board-center { padding: 8px; }
+            .side-card { padding: 14px; }
+            .modal-card { padding: 20px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="page-shell">
+        <header class="topbar">
+            <h1>🎲 Cờ Tỉ Phú <span>Học Tập</span></h1>
+            <a class="back-link" href="/teach/"><i class="fa-solid fa-arrow-left"></i> Về Teach</a>
+        </header>
+
+        <section id="waiting-screen" class="waiting">
+            <i class="fa-solid fa-seedling"></i>
+            <h2>Sẵn sàng mở ván chưa?</h2>
+            <p>Thầy/cô hãy vào <a href="/teach/admin.html#monopoly" style="color:#5eead4">Trạm Chỉ Huy</a>, nhập người chơi và câu hỏi rồi bấm “Tạo game”.</p>
+        </section>
+
+        <main id="game-screen" class="game-layout" hidden>
+            <section class="board-card">
+                <div class="board-scroll">
+                    <div id="game-board" class="board" aria-label="Bàn cờ"></div>
+                </div>
+            </section>
+            <aside class="side-card">
+                <div class="current-turn">
+                    <div class="eyebrow">Đến lượt</div>
+                    <h2 id="current-player-name">-</h2>
+                    <p id="round-status">Vòng - / -</p>
+                </div>
+                <div id="dice-result" class="dice" aria-live="polite">🎲</div>
+                <div id="virtual-dice-controls">
+                    <button id="roll-button" class="control-btn" type="button"><i class="fa-solid fa-dice"></i> Gieo xúc xắc</button>
+                </div>
+                <div id="physical-dice-controls" hidden>
+                    <div class="dice-entry">
+                        <label for="physical-dice-value">Số mặt xúc xắc thật:</label>
+                        <input id="physical-dice-value" type="number" min="1" max="6" value="1">
+                    </div>
+                    <button id="physical-move-button" class="control-btn" type="button"><i class="fa-solid fa-person-walking"></i> Di chuyển</button>
+                </div>
+                <button id="end-turn-button" class="control-btn secondary" type="button" disabled>Kết thúc lượt</button>
+                <div id="notice" class="notice" role="status">Chờ bắt đầu ván.</div>
+                <div id="player-list" class="player-list"></div>
+            </aside>
+        </main>
+    </div>
+
+    <div id="question-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div class="modal-card">
+            <div class="eyebrow" id="modal-eyebrow">Câu hỏi</div>
+            <h2 id="modal-title"></h2>
+            <div id="modal-question" class="modal-question"></div>
+            <div id="modal-answer" class="modal-answer"></div>
+            <div id="question-actions" class="modal-actions">
+                <button id="reveal-answer-button" class="control-btn secondary" type="button">Hiện đáp án</button>
+                <button id="correct-answer-button" class="control-btn correct" type="button">Trả lời đúng</button>
+                <button id="wrong-answer-button" class="control-btn incorrect" type="button">Trả lời sai</button>
+            </div>
+            <div id="purchase-actions" class="modal-actions" hidden>
+                <button id="buy-land-button" class="control-btn correct" type="button">Mua đất</button>
+                <button id="decline-land-button" class="control-btn secondary" type="button">Không mua</button>
+            </div>
+            <div id="event-actions" class="modal-actions" hidden>
+                <button id="event-continue-button" class="control-btn" type="button">Tiếp tục</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="game-over-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="game-over-title">
+        <div class="modal-card">
+            <div class="eyebrow">Kết quả ván chơi</div>
+            <h2 id="game-over-title">🏆 Bảng xếp hạng</h2>
+            <ol id="score-list" class="score-list"></ol>
+            <button class="control-btn" type="button" onclick="window.location.href='/teach/admin.html#monopoly'">Tạo ván mới</button>
+        </div>
+    </div>
+
+    <script src="/teach/monopoly-engine.js"></script>
+    <script>
+        (function () {
+            const COMMAND_KEY = 'mhent_monopoly_cmd';
+            const Monopoly = window.MonopolyEngine;
+            const COLORS = ['#2dd4bf', '#fb7185', '#fbbf24', '#a78bfa', '#60a5fa', '#f97316'];
+            const POSITIONS = [
+                [6, 6], [6, 5], [6, 4], [6, 3], [6, 2], [6, 1], [6, 0],
+                [5, 0], [4, 0], [3, 0], [2, 0], [1, 0], [0, 0],
+                [0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [0, 6],
+                [1, 6], [2, 6], [3, 6], [4, 6], [5, 6]
+            ];
+            const DISTRICT_COLORS = {
+                'Thư Viện': '#60a5fa',
+                'Phòng Thí Nghiệm': '#c084fc',
+                'Nhà Thi Đấu': '#fb7185',
+                'Khu Sáng Tạo': '#fbbf24'
+            };
+            const boardElement = document.getElementById('game-board');
+            const modal = document.getElementById('question-modal');
+            const answerElement = document.getElementById('modal-answer');
+            const rollButton = document.getElementById('roll-button');
+            const physicalMoveButton = document.getElementById('physical-move-button');
+            const endTurnButton = document.getElementById('end-turn-button');
+            let game = null;
+            let turnResolved = false;
+
+            function setNotice(message) {
+                document.getElementById('notice').textContent = message;
+            }
+
+            function showSetupError(error) {
+                document.getElementById('waiting-screen').hidden = false;
+                document.getElementById('waiting-screen').innerHTML =
+                    '<i class="fa-solid fa-triangle-exclamation"></i><h2>Không mở được ván chơi</h2><p></p>';
+                document.querySelector('#waiting-screen p').textContent = error.message || 'Dữ liệu ván chơi không hợp lệ.';
+            }
+
+            function createCenterPanel() {
+                const panel = document.createElement('div');
+                panel.className = 'board-center';
+                panel.innerHTML = '<div class="center-mark">🎓</div><h2>Học tốt, xây đất!</h2><p>Trả lời đúng để mua đất. Ghé đất đối thủ mà trả lời sai thì phải trả phí. Đi qua Xuất Phát được cộng 2 điểm.</p>';
+                boardElement.appendChild(panel);
+            }
+
+            function renderBoard() {
+                boardElement.replaceChildren();
+                game.board.forEach(function (tile, index) {
+                    const cell = document.createElement('div');
+                    const position = POSITIONS[index];
+                    cell.className = `tile ${tile.type}`;
+                    cell.style.gridRow = String(position[0] + 1);
+                    cell.style.gridColumn = String(position[1] + 1);
+                    if (tile.district) cell.style.setProperty('--district-color', DISTRICT_COLORS[tile.district]);
+
+                    const name = document.createElement('div');
+                    name.className = 'tile-name';
+                    name.textContent = tile.type === 'forest' ? '🌲 Vào Rừng' :
+                        tile.type === 'event' ? '✨ Cơ Hội' :
+                        tile.type === 'start' ? '🏁 Xuất Phát' : tile.name;
+                    cell.appendChild(name);
+
+                    if (tile.type === 'property') {
+                        const value = document.createElement('div');
+                        value.className = 'tile-value';
+                        value.textContent = `${tile.value} điểm`;
+                        cell.appendChild(value);
+                        if (tile.ownerId) {
+                            const owner = game.players.find(function (player) { return player.id === tile.ownerId; });
+                            const ownerName = document.createElement('div');
+                            ownerName.className = 'tile-owner';
+                            ownerName.textContent = owner ? owner.name : '';
+                            cell.appendChild(ownerName);
+                        }
+                    }
+
+                    const tokens = document.createElement('div');
+                    tokens.className = 'tokens';
+                    game.players.forEach(function (player, playerIndex) {
+                        if (player.position !== index) return;
+                        const token = document.createElement('span');
+                        token.className = 'token';
+                        token.style.color = COLORS[playerIndex];
+                        token.style.background = COLORS[playerIndex];
+                        token.title = player.name;
+                        token.setAttribute('aria-label', player.name);
+                        tokens.appendChild(token);
+                    });
+                    cell.appendChild(tokens);
+                    boardElement.appendChild(cell);
+                });
+                createCenterPanel();
+            }
+
+            function renderPlayers() {
+                const activePlayer = Monopoly.currentPlayer(game);
+                document.getElementById('current-player-name').textContent = activePlayer.name;
+                document.getElementById('round-status').textContent =
+                    `Vòng ${Math.min(activePlayer.turnsTaken + 1, game.roundLimit)} / ${game.roundLimit}`;
+                const list = document.getElementById('player-list');
+                list.replaceChildren();
+
+                game.players.forEach(function (player, index) {
+                    const properties = game.board.filter(function (tile) {
+                        return tile.type === 'property' && tile.ownerId === player.id;
+                    });
+                    const row = document.createElement('div');
+                    row.className = `player-row ${index === game.currentPlayerIndex ? 'active' : ''}`;
+                    const dot = document.createElement('span');
+                    dot.className = 'player-dot';
+                    dot.style.background = COLORS[index];
+                    const data = document.createElement('div');
+                    data.className = 'player-data';
+                    const name = document.createElement('div');
+                    name.className = 'player-name';
+                    name.textContent = player.name;
+                    const meta = document.createElement('div');
+                    meta.className = 'player-meta';
+                    meta.textContent = `${player.points} điểm · ${properties.length} đất`;
+                    data.append(name, meta);
+                    row.append(dot, data);
+                    list.appendChild(row);
+                });
+            }
+
+            function render() {
+                renderBoard();
+                renderPlayers();
+            }
+
+            function openModal() {
+                modal.classList.add('open');
+            }
+
+            function closeModal() {
+                modal.classList.remove('open');
+            }
+
+            function showEvent(message, detail) {
+                document.getElementById('modal-eyebrow').textContent = 'Thẻ sự kiện';
+                document.getElementById('modal-title').textContent = message;
+                document.getElementById('modal-question').textContent = detail;
+                answerElement.classList.remove('visible');
+                document.getElementById('question-actions').hidden = true;
+                document.getElementById('purchase-actions').hidden = true;
+                document.getElementById('event-actions').hidden = false;
+                openModal();
+            }
+
+            function showQuestion(tile) {
+                const player = Monopoly.currentPlayer(game);
+                const question = Monopoly.nextQuestion(game);
+                document.getElementById('modal-eyebrow').textContent = tile.type === 'property' ? tile.name : 'Ô Vào Rừng';
+                document.getElementById('modal-title').textContent = `${player.name} — trả lời câu hỏi`;
+                document.getElementById('modal-question').textContent = question.q;
+                answerElement.textContent = `Đáp án: ${question.a}`;
+                answerElement.classList.remove('visible');
+                document.getElementById('question-actions').hidden = false;
+                document.getElementById('purchase-actions').hidden = true;
+                document.getElementById('event-actions').hidden = true;
+                document.getElementById('reveal-answer-button').disabled = false;
+                document.getElementById('correct-answer-button').disabled = false;
+                document.getElementById('wrong-answer-button').disabled = false;
+                openModal();
+            }
+
+            function resolveAnswer(correct) {
+                const player = Monopoly.currentPlayer(game);
+                const tile = game.board[player.position];
+                const result = Monopoly.resolvePropertyAnswer(game, player, correct);
+                if (result.type === 'purchase-offer') {
+                    answerElement.classList.add('visible');
+                    document.getElementById('question-actions').hidden = true;
+                    document.getElementById('purchase-actions').hidden = false;
+                    document.getElementById('modal-title').textContent = 'Trả lời đúng! Mua đất không?';
+                    document.getElementById('modal-question').textContent =
+                        `Mua ${tile.name} với ${result.amount} điểm?`;
+                    setNotice(`${player.name} trả lời đúng. Chọn mua hoặc bỏ qua ${tile.name}.`);
+                    return;
+                }
+
+                let message;
+                if (result.type === 'insufficient') message = `Đúng rồi, nhưng chưa đủ điểm mua đất. Nhận 1 điểm thưởng.`;
+                else if (result.type === 'own-property') message = `Đúng rồi! ${player.name} được cộng 1 điểm tại đất của mình.`;
+                else if (result.type === 'rent') message = result.amount
+                    ? `Sai mất rồi! Trả ${result.amount} điểm cho ${result.owner.name}.`
+                    : `Sai mất rồi, nhưng ${player.name} không còn điểm để trả phí.`;
+                else if (result.type === 'correct') message = 'Đúng rồi! Không phải trả phí đất.';
+                else message = 'Chưa đúng. Đất vẫn để trống.';
+
+                answerElement.classList.add('visible');
+                document.getElementById('reveal-answer-button').disabled = true;
+                document.getElementById('correct-answer-button').disabled = true;
+                document.getElementById('wrong-answer-button').disabled = true;
+                document.getElementById('modal-question').textContent = message;
+                setNotice(message);
+                turnResolved = true;
+                endTurnButton.disabled = false;
+                closeModal();
+                render();
+            }
+
+            function decidePurchase(shouldBuy) {
+                const player = Monopoly.currentPlayer(game);
+                const tile = game.board[player.position];
+                const result = Monopoly.decidePropertyPurchase(game, player, shouldBuy);
+                const message = result.type === 'purchased'
+                    ? `${player.name} đã mua ${tile.name} với ${result.amount} điểm.`
+                    : result.type === 'insufficient'
+                        ? 'Không đủ điểm mua đất. Nhận 1 điểm thưởng.'
+                        : `${player.name} quyết định không mua ${tile.name}.`;
+                document.getElementById('purchase-actions').hidden = true;
+                setNotice(message);
+                turnResolved = true;
+                endTurnButton.disabled = false;
+                closeModal();
+                render();
+            }
+
+            function handleLanding() {
+                const player = Monopoly.currentPlayer(game);
+                const tile = game.board[player.position];
+                render();
+                if (tile.type === 'forest') {
+                    Monopoly.enterForest(game, player);
+                    setNotice(`${player.name} vào rừng và sẽ nghỉ lượt kế tiếp.`);
+                    showEvent('Vào Rừng', 'Người chơi sẽ mất lượt kế tiếp.');
+                    render();
+                    return;
+                }
+                if (tile.type === 'property') {
+                    const owner = tile.ownerId && game.players.find(function (candidate) { return candidate.id === tile.ownerId; });
+                    setNotice(owner ? `Đất của ${owner.name}. Trả lời câu hỏi để tránh phí đất.` :
+                        `Đất chưa có chủ · giá ${tile.price} điểm. Trả lời đúng để mua.`);
+                    showQuestion(tile);
+                    return;
+                }
+                if (tile.type === 'event') {
+                    const card = Monopoly.drawEvent(game);
+                    const result = Monopoly.applyEvent(game, player, card);
+                    let detail = card.text;
+                    if (result.type === 'gain') detail = `Cộng ${result.amount} điểm.`;
+                    else if (result.type === 'lose') detail = `Trừ ${result.amount} điểm.`;
+                    else if (result.type === 'advance') detail = `Tiến 2 ô, đến ${result.tile.name}.`;
+                    else if (result.type === 'back') detail = `Lùi 2 ô, đến ${result.tile.name}.`;
+                    else if (result.type === 'steal') detail = result.amount
+                        ? `Cướp ${result.amount} điểm từ ${result.owner.name}.`
+                        : 'Đối thủ không còn điểm để cướp.';
+                    setNotice(`${card.text} ${detail}`);
+                    render();
+                    showEvent(card.text, detail);
+                    return;
+                }
+                setNotice(`${player.name} ghé Xuất Phát.`);
+                turnResolved = true;
+                endTurnButton.disabled = false;
+            }
+
+            function moveAnimated(player, steps) {
+                return new Promise(function (resolve) {
+                    let moved = 0;
+                    const direction = steps < 0 ? -1 : 1;
+                    const timer = window.setInterval(function () {
+                        Monopoly.movePlayer(game, player, direction);
+                        moved++;
+                        renderBoard();
+                        renderPlayers();
+                        if (moved >= Math.abs(steps)) {
+                            window.clearInterval(timer);
+                            resolve();
+                        }
+                    }, 170);
+                });
+            }
+
+            async function moveCurrentPlayer(steps) {
+                if (!game || game.finished || turnResolved) return;
+                const player = Monopoly.currentPlayer(game);
+                rollButton.disabled = true;
+                physicalMoveButton.disabled = true;
+                document.getElementById('dice-result').textContent = String(steps);
+                setNotice(`${player.name} di chuyển ${steps} bước.`);
+                await moveAnimated(player, steps);
+                handleLanding();
+            }
+
+            function endTurn() {
+                if (!game || !turnResolved || game.finished) return;
+                closeModal();
+                endTurnButton.disabled = true;
+                const result = Monopoly.finishTurn(game);
+                if (result.ended) {
+                    finishGame();
+                    return;
+                }
+                if (result.skipped.length) {
+                    setNotice(`${result.skipped.join(', ')} vào rừng nên bị mất lượt.`);
+                } else {
+                    setNotice('Đến lượt tiếp theo!');
+                }
+                turnResolved = false;
+                document.getElementById('dice-result').textContent = '🎲';
+                rollButton.disabled = game.diceMode !== 'virtual';
+                physicalMoveButton.disabled = game.diceMode !== 'physical';
+                render();
+            }
+
+            function finishGame() {
+                game.finished = true;
+                rollButton.disabled = true;
+                physicalMoveButton.disabled = true;
+                endTurnButton.disabled = true;
+                const list = document.getElementById('score-list');
+                list.replaceChildren();
+                Monopoly.finalScores(game).forEach(function (entry, index) {
+                    const item = document.createElement('li');
+                    item.textContent = `${index + 1}. ${entry.player.name} — ${entry.total} điểm tổng (${entry.cash} điểm còn lại + ${entry.landValue} điểm đất)`;
+                    list.appendChild(item);
+                });
+                document.getElementById('game-over-modal').classList.add('open');
+            }
+
+            function startGame(payload) {
+                try {
+                    game = Monopoly.createGame(payload);
+                    turnResolved = false;
+                    closeModal();
+                    document.getElementById('waiting-screen').hidden = true;
+                    document.getElementById('game-screen').hidden = false;
+                    document.getElementById('game-over-modal').classList.remove('open');
+                    document.getElementById('dice-result').textContent = '🎲';
+                    document.getElementById('virtual-dice-controls').hidden = game.diceMode !== 'virtual';
+                    document.getElementById('physical-dice-controls').hidden = game.diceMode !== 'physical';
+                    rollButton.disabled = game.diceMode !== 'virtual';
+                    physicalMoveButton.disabled = game.diceMode !== 'physical';
+                    endTurnButton.disabled = true;
+                    setNotice(game.diceMode === 'physical'
+                        ? 'Giáo viên gieo xúc xắc thật rồi nhập kết quả để di chuyển.'
+                        : 'Ván chơi bắt đầu! Gieo xúc xắc ảo để đi.');
+                    render();
+                } catch (error) {
+                    showSetupError(error);
+                }
+            }
+
+            function receiveCommand(value) {
+                if (!value) return;
+                try {
+                    const command = JSON.parse(value);
+                    if (command.action === 'SYNC' && command.payload) startGame(command.payload);
+                } catch (error) {
+                    showSetupError(new Error('Không đọc được dữ liệu ván chơi.'));
+                    console.error('Unable to parse the Monopoly game setup.', error);
+                }
+            }
+
+            rollButton.addEventListener('click', async function () {
+                if (!game || game.diceMode !== 'virtual') return;
+                const roll = Math.floor(Math.random() * 6) + 1;
+                await moveCurrentPlayer(roll);
+            });
+            physicalMoveButton.addEventListener('click', function () {
+                if (!game || game.diceMode !== 'physical') return;
+                const steps = Number(document.getElementById('physical-dice-value').value);
+                if (!Number.isInteger(steps) || steps < 1 || steps > 6) {
+                    setNotice('Nhập kết quả xúc xắc từ 1 đến 6 nhé.');
+                    return;
+                }
+                moveCurrentPlayer(steps);
+            });
+            endTurnButton.addEventListener('click', endTurn);
+            document.getElementById('reveal-answer-button').addEventListener('click', function () {
+                answerElement.classList.add('visible');
+                this.disabled = true;
+            });
+            document.getElementById('correct-answer-button').addEventListener('click', function () { resolveAnswer(true); });
+            document.getElementById('wrong-answer-button').addEventListener('click', function () { resolveAnswer(false); });
+            document.getElementById('buy-land-button').addEventListener('click', function () { decidePurchase(true); });
+            document.getElementById('decline-land-button').addEventListener('click', function () { decidePurchase(false); });
+            document.getElementById('event-continue-button').addEventListener('click', function () {
+                document.getElementById('event-actions').hidden = true;
+                turnResolved = true;
+                endTurnButton.disabled = false;
+                closeModal();
+            });
+            window.addEventListener('storage', function (event) {
+                if (event.key === COMMAND_KEY && event.newValue) receiveCommand(event.newValue);
+            });
+
+            const initialCommand = localStorage.getItem(COMMAND_KEY);
+            if (initialCommand) {
+                receiveCommand(initialCommand);
+                localStorage.removeItem(COMMAND_KEY);
+            }
+        })();
+    </script>
+</body>
+</html>
