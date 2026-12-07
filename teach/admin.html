@@ -368,7 +368,27 @@
                         <strong><i class="fa-solid fa-circle-info"></i> Cách chơi:</strong>
                         Tạo người chơi và bộ câu hỏi bên dưới. Chọn xúc xắc ảo hoặc để giáo viên gieo xúc xắc thật rồi nhập kết quả.
                         Trả lời đúng sẽ hiện lựa chọn mua đất hoặc bỏ qua.
-                        Bộ câu hỏi hiện được gửi cục bộ trong trình duyệt; chưa lưu lên đám mây.
+                        Mỗi hàng trong bảng là một câu hỏi và đáp án; có thể lưu thành giáo án để dùng lại.
+                    </div>
+
+                    <div class="cloud-sync-panel">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; flex-wrap: wrap; gap: 10px;">
+                            <h3 style="margin:0; color: #0f766e;"><i class="fa-solid fa-cloud"></i> Giáo án Cờ Tỉ Phú</h3>
+                            <button class="btn-admin" type="button" style="background: #64748b; padding: 6px 12px; font-size: 12px;" onclick="loadCloudGames('monopoly')"><i class="fa-solid fa-rotate-right"></i> Tải lại</button>
+                        </div>
+                        <div style="display: flex; gap: 15px; margin-bottom: 15px; flex-wrap: wrap;">
+                            <select class="admin-select cloud-selector-monopoly" style="flex: 2; min-width: 200px;" onchange="loadSelectedGame('monopoly')">
+                                <option value="">-- Chọn giáo án đã lưu --</option>
+                            </select>
+                            <div id="display-id-monopoly" style="background: #0f172a; color: #10b981; padding: 10px; border-radius: 12px; font-family: monospace; font-weight: 900; display: flex; align-items: center; border: 1px solid #334155; min-width: 100px; justify-content: center;" title="Mã ID Giáo án">------</div>
+                            <input type="text" class="admin-input cloud-data-name-monopoly" style="flex: 2; min-width: 200px;" placeholder="Tên giáo án (VD: Ôn tập chương 1)...">
+                        </div>
+                        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                            <button class="btn-admin" type="button" style="background: #10b981; flex: 1; min-width: 140px;" onclick="saveToCloud('monopoly', true)"><i class="fa-solid fa-file-circle-plus"></i> Tạo giáo án</button>
+                            <button class="btn-admin" type="button" style="background: #3b82f6; flex: 1; min-width: 140px;" onclick="saveToCloud('monopoly', false)"><i class="fa-solid fa-cloud-arrow-up"></i> Lưu thay đổi</button>
+                            <button class="btn-admin" type="button" style="background: #ef4444; flex: 1; min-width: 140px;" onclick="deleteFromCloud('monopoly')"><i class="fa-solid fa-trash"></i> Xóa giáo án</button>
+                            <button class="btn-admin" type="button" style="background: #8b5cf6; flex: 1; min-width: 140px;" onclick="copyDirectLink('monopoly')"><i class="fa-solid fa-link"></i> Sao chép link</button>
+                        </div>
                     </div>
 
                     <div class="input-group">
@@ -393,8 +413,23 @@
                     </div>
 
                     <div class="input-group">
-                        <label for="monopoly-questions">Câu hỏi và đáp án (mỗi dòng: Câu hỏi | Đáp án)</label>
-                        <textarea id="monopoly-questions" class="admin-textarea" placeholder="Thủ đô Việt Nam là gì? | Hà Nội&#10;2 + 2 bằng mấy? | 4" style="min-height: 220px;"></textarea>
+                        <label>Câu hỏi và đáp án</label>
+                        <div style="overflow-x: auto;">
+                            <table class="admin-table" id="monopoly-question-table" style="width: 100%; min-width: 620px; border-collapse: collapse;">
+                                <thead>
+                                    <tr style="background: #d1fae5; text-align: left;">
+                                        <th style="padding: 10px; width: 55px;">#</th>
+                                        <th style="padding: 10px;">Câu hỏi</th>
+                                        <th style="padding: 10px;">Đáp án</th>
+                                        <th style="padding: 10px; width: 60px;">Xóa</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="monopoly-question-rows"></tbody>
+                            </table>
+                        </div>
+                        <button class="btn-admin" type="button" style="background: #64748b; margin-top: 12px;" onclick="addMonopolyQuestionRow()">
+                            <i class="fa-solid fa-plus"></i> Thêm câu hỏi
+                        </button>
                     </div>
 
                     <button class="btn-admin" type="button" onclick="syncMonopolyGame()" style="width: 100%; padding: 15px; background: #0f766e;">
@@ -940,7 +975,7 @@
             } else { 
                 document.getElementById('security-shield').style.opacity = '0'; 
                 setTimeout(() => document.getElementById('security-shield').style.display = 'none', 500); 
-                ['vocab', 'baam', 'spin', 'tug', 'bomb', 'blast', 'unscram', 'racing', 'bingo', 'hiddenpicture'].forEach(t => loadCloudGames(t));
+                ['vocab', 'baam', 'monopoly', 'spin', 'tug', 'bomb', 'blast', 'unscram', 'racing', 'bingo', 'hiddenpicture'].forEach(t => loadCloudGames(t));
             }
         });
         
@@ -1248,41 +1283,8 @@ Honesty is the best policy. | Thật thà là phẩm chất quý giá nhất`;
         };
 
         window.syncMonopolyGame = function() {
-            const playerNames = document.getElementById('monopoly-player-names').value
-                .split(/\r?\n/).map(name => name.trim()).filter(Boolean);
-            if(playerNames.length < 2 || playerNames.length > 6) {
-                return showToast("Lỗi", "Cần nhập từ 2 đến 6 người chơi hoặc đội!", "error");
-            }
-
-            const roundLimit = Number(document.getElementById('monopoly-round-limit').value);
-            if(!Number.isInteger(roundLimit) || roundLimit < 1 || roundLimit > 30) {
-                return showToast("Lỗi", "Số lượt mỗi người phải từ 1 đến 30!", "error");
-            }
-
-            const lines = document.getElementById('monopoly-questions').value
-                .split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-            const questions = [];
-            const invalidLines = [];
-            lines.forEach((line, index) => {
-                const separator = line.indexOf('|');
-                if(separator <= 0 || separator === line.length - 1) {
-                    invalidLines.push(index + 1);
-                    return;
-                }
-                const q = line.slice(0, separator).trim();
-                const a = line.slice(separator + 1).trim();
-                if(q && a) questions.push({ q, a });
-                else invalidLines.push(index + 1);
-            });
-            if(invalidLines.length) {
-                return showToast("Lỗi", `Dòng ${invalidLines.join(', ')} cần có dạng Câu hỏi | Đáp án.`, "error");
-            }
-            if(questions.length === 0) {
-                return showToast("Lỗi", "Nhập ít nhất một câu hỏi kèm đáp án nhé!", "error");
-            }
-
-            const diceMode = document.getElementById('monopoly-dice-mode').value;
-            const payload = { playerNames, roundLimit, diceMode, questions };
+            const payload = getGamePayload('monopoly');
+            if(!payload) return;
             try {
                 localStorage.setItem('mhent_monopoly_cmd', JSON.stringify({
                     action: 'SYNC',
@@ -1298,7 +1300,7 @@ Honesty is the best policy. | Thật thà là phẩm chất quý giá nhất`;
             if(!gameWindow) {
                 return showToast("Đã lưu dữ liệu", "Trình duyệt chặn cửa sổ mới. Hãy cho phép pop-up rồi bấm Tạo game lại nhé!", "error");
             }
-            showToast("Thành công!", `Đã gửi ${questions.length} câu hỏi và mở bàn cờ.`, "success");
+            showToast("Thành công!", `Đã gửi ${payload.questions.length} câu hỏi và mở bàn cờ.`, "success");
         };
 
         window.syncBaamboozle = function() {
@@ -1593,7 +1595,7 @@ Honesty is the best policy. | Thật thà là phẩm chất quý giá nhất`;
         };
 
         const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbz2D9oAH4Q21Xf9NZls3J2Ojh7jCZB_H6iIg9dISJaBF79GXiJNr7AwFi819Rt_kctaeQ/exec";
-        window.cloudState = { vocab: [], baam: [], spin: [], tug: [], bomb: [], blast: [], unscram: [], racing: [], bingo: [], hiddenpicture: [] };
+        window.cloudState = { vocab: [], baam: [], monopoly: [], spin: [], tug: [], bomb: [], blast: [], unscram: [], racing: [], bingo: [], hiddenpicture: [] };
 
         window.loadCloudGames = async function(gameType) {
             const uid = window.getTeachActiveUid ? window.getTeachActiveUid() : '';
@@ -1614,6 +1616,9 @@ Honesty is the best policy. | Thật thà là phẩm chất quý giá nhất`;
                         document.querySelector(`.cloud-data-name-${gameType}`).value = '';
                         showToast('Đồng bộ', 'Đã tải dữ liệu mới nhất từ Đám mây!', 'info');
                     }
+                } else if(gameType === 'monopoly') {
+                    if(selector) selector.innerHTML = '<option value="">-- Không tải được giáo án --</option>';
+                    showToast('Lỗi tải giáo án', result.message || result.error || 'Máy chủ không trả được danh sách giáo án Cờ Tỉ Phú.', 'error');
                 }
             } catch(e) { showToast('Lỗi', 'Không thể kết nối đến máy chủ!', 'error'); }
         };
@@ -1675,6 +1680,43 @@ Honesty is the best policy. | Thật thà là phẩm chất quý giá nhất`;
                 const rawOrder = document.getElementById('spin-rigged-order').value;
                 let orderArray = isRigged ? rawOrder.split(',').map(n => parseInt(n.trim()) - 1).filter(n => !isNaN(n) && n >= 0 && n < rawItems.length) : [];
                 return { items: rawItems, isRigged: isRigged, riggedOrder: orderArray };
+            }
+            if(gameType === 'monopoly') {
+                const playerNames = document.getElementById('monopoly-player-names').value
+                    .split(/\r?\n/).map(name => name.trim()).filter(Boolean);
+                if(playerNames.length < 2 || playerNames.length > 6) {
+                    showToast('Lỗi', 'Cần nhập từ 2 đến 6 người chơi hoặc đội!', 'error');
+                    return null;
+                }
+
+                const roundLimit = Number(document.getElementById('monopoly-round-limit').value);
+                if(!Number.isInteger(roundLimit) || roundLimit < 1 || roundLimit > 30) {
+                    showToast('Lỗi', 'Số lượt mỗi người phải từ 1 đến 30!', 'error');
+                    return null;
+                }
+
+                const questions = [];
+                const invalidRows = [];
+                document.querySelectorAll('#monopoly-question-rows tr').forEach((row, index) => {
+                    const q = row.querySelector('.monopoly-q').value.trim();
+                    const a = row.querySelector('.monopoly-a').value.trim();
+                    if(q && a) questions.push({ q, a });
+                    else if(q || a) invalidRows.push(index + 1);
+                });
+                if(invalidRows.length) {
+                    showToast('Lỗi', `Hàng ${invalidRows.join(', ')} cần có cả câu hỏi và đáp án.`, 'error');
+                    return null;
+                }
+                if(questions.length === 0) {
+                    showToast('Lỗi', 'Nhập ít nhất một câu hỏi kèm đáp án nhé!', 'error');
+                    return null;
+                }
+                return {
+                    playerNames,
+                    roundLimit,
+                    diceMode: document.getElementById('monopoly-dice-mode').value,
+                    questions
+                };
             }
             if(gameType === 'tug') {
                 let qaList = [];
@@ -1813,6 +1855,15 @@ Honesty is the best policy. | Thật thà là phẩm chất quý giá nhất`;
 
             const data = game.gameData;
 
+            if(gameType === 'monopoly') {
+                document.getElementById('monopoly-player-names').value = (data.playerNames || []).join('\n');
+                document.getElementById('monopoly-round-limit').value = data.roundLimit || 8;
+                document.getElementById('monopoly-dice-mode').value = data.diceMode || 'virtual';
+                const questionRows = document.getElementById('monopoly-question-rows');
+                questionRows.replaceChildren();
+                (data.questions || []).forEach(item => window.addMonopolyQuestionRow(item.q || '', item.a || ''));
+                if(questionRows.children.length === 0) window.addMonopolyQuestionRow();
+            }
             if(gameType === 'vocab') {
                 document.getElementById('mode-select').value = data.mode || 'normal';
                 document.getElementById('strike-input').value = data.strikes || 1;
@@ -1970,7 +2021,12 @@ Honesty is the best policy. | Thật thà là phẩm chất quý giá nhất`;
                         window.cloudState[gameType] = loadResult.games || [];
                         updateCloudDropdown(gameType);
                         selector.value = result.rowId; 
+                        if(gameType === 'monopoly' && result.rowId) {
+                            document.getElementById('display-id-monopoly').textContent = result.rowId;
+                        }
                     }
+                } else if(gameType === 'monopoly') {
+                    showToast('Lỗi lưu giáo án', result.message || result.error || 'Máy chủ không lưu được giáo án Cờ Tỉ Phú.', 'error');
                 }
             } catch(e) { showToast('Lỗi', 'Lỗi kết nối mạng!', 'error'); }
             
@@ -1997,6 +2053,9 @@ Honesty is the best policy. | Thật thà là phẩm chất quý giá nhất`;
                     if(result.success) {
                         showToast('Thành công', 'Đã xóa bộ dữ liệu!', 'success');
                         document.querySelector(`.cloud-data-name-${gameType}`).value = '';
+                        if(gameType === 'monopoly') {
+                            document.getElementById('display-id-monopoly').textContent = '------';
+                        }
                         
                         const loadRes = await fetch(SCRIPT_URL, { method: 'POST', body: JSON.stringify({ action: 'loadGames', gameType: gameType, uid: uid, role: window.currentUserRole || 'user' }) });
                         const loadResult = await loadRes.json();
@@ -2004,6 +2063,8 @@ Honesty is the best policy. | Thật thà là phẩm chất quý giá nhất`;
                             window.cloudState[gameType] = loadResult.games || [];
                             updateCloudDropdown(gameType);
                         }
+                    } else if(gameType === 'monopoly') {
+                        showToast('Lỗi xóa giáo án', result.message || result.error || 'Máy chủ không xóa được giáo án Cờ Tỉ Phú.', 'error');
                     }
                 } catch(e) { showToast('Lỗi', 'Lỗi mạng khi xóa!', 'error'); }
             });
@@ -2064,6 +2125,55 @@ Honesty is the best policy. | Thật thà là phẩm chất quý giá nhất`;
             showToast('Thành công!', 'Đã copy Link. Cậu có thể dán thẳng vào giáo án rồi đó!', 'success');
         };
 
+        window.addMonopolyQuestionRow = function(question = '', answer = '') {
+            const tbody = document.getElementById('monopoly-question-rows');
+            const row = document.createElement('tr');
+            const numberCell = document.createElement('td');
+            numberCell.style.cssText = 'padding: 8px 10px; text-align: center; font-weight: 800;';
+
+            const questionCell = document.createElement('td');
+            questionCell.style.padding = '5px';
+            const questionInput = document.createElement('textarea');
+            questionInput.className = 'admin-textarea monopoly-q';
+            questionInput.rows = 2;
+            questionInput.placeholder = 'Nhập câu hỏi...';
+            questionInput.value = question;
+            questionCell.appendChild(questionInput);
+
+            const answerCell = document.createElement('td');
+            answerCell.style.padding = '5px';
+            const answerInput = document.createElement('textarea');
+            answerInput.className = 'admin-textarea monopoly-a';
+            answerInput.rows = 2;
+            answerInput.placeholder = 'Nhập đáp án...';
+            answerInput.value = answer;
+            answerCell.appendChild(answerInput);
+
+            const actionCell = document.createElement('td');
+            actionCell.style.cssText = 'padding: 5px; text-align: center;';
+            const removeButton = document.createElement('button');
+            removeButton.type = 'button';
+            removeButton.setAttribute('aria-label', 'Xóa câu hỏi');
+            removeButton.title = 'Xóa câu hỏi';
+            removeButton.style.cssText = 'background: none; border: none; color: #ef4444; cursor: pointer; font-size: 16px;';
+            removeButton.innerHTML = '<i class="fa-solid fa-trash" aria-hidden="true"></i>';
+            removeButton.addEventListener('click', function() {
+                row.remove();
+                if(!tbody.children.length) window.addMonopolyQuestionRow();
+                updateMonopolyQuestionNumbers();
+            });
+            actionCell.appendChild(removeButton);
+            row.append(numberCell, questionCell, answerCell, actionCell);
+            tbody.appendChild(row);
+            updateMonopolyQuestionNumbers();
+        };
+
+        function updateMonopolyQuestionNumbers() {
+            document.querySelectorAll('#monopoly-question-rows tr').forEach((row, index) => {
+                row.children[0].textContent = String(index + 1);
+            });
+        }
+
         window.addRacingRow = function() {
             const tbody = document.querySelector('#racing-table tbody') || document.getElementById('racing-table');
             const tr = document.createElement('tr');
@@ -2076,6 +2186,8 @@ Honesty is the best policy. | Thật thà là phẩm chất quý giá nhất`;
         };
 
         document.addEventListener("DOMContentLoaded", () => {
+            window.addMonopolyQuestionRow();
+            window.addMonopolyQuestionRow();
             window.addRacingRow(); 
             window.addRacingRow();
         });
