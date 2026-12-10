@@ -896,11 +896,11 @@
                 } else {
                     desc += `Sau thời gian này, hệ thống sẽ chuyển sang chế độ bảo vệ tài khoản MHEnt ID.`;
                 }
-                document.getElementById('event-box-desc').innerHTML = data.customNotice || desc;
+                setEventDescription(data.customNotice, desc);
             } else {
                 document.getElementById('countdown-strip').style.display = 'none';
                 document.getElementById('event-box-heading').innerHTML = `<i class="fa-solid fa-sparkles" style="color: #6366f1;"></i> <span>Liên Kết Mở Tự Do</span>`;
-                document.getElementById('event-box-desc').innerHTML = data.customNotice || `Liên kết công khai đã sẵn sàng, bạn có thể truy cập ngay lập tức bên dưới.`;
+                setEventDescription(data.customNotice, `Liên kết công khai đã sẵn sàng, bạn có thể truy cập ngay lập tức bên dưới.`);
             }
 
             cta.innerHTML = `
@@ -982,8 +982,23 @@
                 `;
             }
 
+            if (data.customNotice) {
+                setEventDescription(data.customNotice);
+            }
+
             const redirectStrip = document.getElementById('redirect-strip');
             if (redirectStrip) redirectStrip.style.display = 'none';
+        }
+
+        function setEventDescription(customNotice, defaultHtml) {
+            const description = document.getElementById('event-box-desc');
+            if (customNotice) {
+                description.textContent = customNotice;
+                description.style.whiteSpace = 'pre-line';
+            } else if (defaultHtml !== undefined) {
+                description.innerHTML = defaultHtml;
+                description.style.whiteSpace = '';
+            }
         }
 
         function renderExpired(data, expireAt) {
