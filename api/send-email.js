@@ -1,12 +1,15 @@
 const nodemailer = require('nodemailer');
 
-const transporter = nodemailer.createTransport({
-    service: 'gmail',
-    auth: {
-        user: 'mhent@mhentuniverse.com',
-        pass: 'jjlbdlgpnjnnmqjn'
+function createTransporter() {
+    const { SMTP_USER, SMTP_PASS } = process.env;
+    if (!SMTP_USER || !SMTP_PASS) {
+        throw new Error('SMTP_USER and SMTP_PASS environment variables must be configured.');
     }
-});
+    return nodemailer.createTransport({
+        service: 'gmail',
+        auth: { user: SMTP_USER, pass: SMTP_PASS }
+    });
+}
 
 module.exports = async (req, res) => {
     // Kích hoạt CORS cho toàn bộ hệ thống
@@ -46,7 +49,7 @@ module.exports = async (req, res) => {
         const replyToEmail = (replyTo || 'support@mhentuniverse.com').trim();
 
         for (const r of recipients) {
-            await transporter.sendMail({
+            await createTransporter().sendMail({
                 from: `"${fromName}" <noreply@mhentuniverse.com>`,
                 to: r,
                 replyTo: replyToEmail,

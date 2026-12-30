@@ -260,11 +260,14 @@
     <!-- SCRIPT MODULE -->
     <script type="module">
         import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
-        import { getFirestore, doc, getDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+        import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+        import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-functions.js";
 
         const firebaseConfig = window.firebaseConfig;
         const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
         const db = getFirestore(app);
+        const functions = getFunctions(app);
+        const submitPublicCheckin = httpsCallable(functions, 'checkinPublicSession');
 
         const urlParams = new URLSearchParams(window.location.search);
         const sessionId = urlParams.get('id');
@@ -385,51 +388,26 @@
             btn.disabled = true;
             btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Đang xác nhận...`;
 
-            const now = new Date();
-            const timeStr = now.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-            const checkinTime = `${timeStr} ${now.toLocaleDateString('vi-VN')}`;
-
-            // Late threshold check
-            let isLate = false;
-            if (sessionData && sessionData.lateThreshold) {
-                const [lh, lm] = sessionData.lateThreshold.split(':').map(Number);
-                const lateMin = lh * 60 + lm;
-                const curMin = now.getHours() * 60 + now.getMinutes();
-                if (curMin > lateMin) isLate = true;
-            }
-
-            if (selectedAttendee.isWalkin) {
-                attendeesList.push({
-                    name: selectedAttendee.name,
-                    code: selectedAttendee.code,
-                    org: selectedAttendee.org,
-                    checkedIn: true,
-                    checkinTime: checkinTime,
-                    isLate: isLate
-                });
-            } else {
-                const idx = attendeesList.findIndex(a => a.code === selectedAttendee.code);
-                if (idx !== -1) {
-                    attendeesList[idx].checkedIn = true;
-                    attendeesList[idx].checkinTime = checkinTime;
-                    attendeesList[idx].isLate = isLate;
-                }
-            }
-
             try {
-                const docRef = doc(db, "mhent_checkin_sessions", sessionId);
-                await updateDoc(docRef, {
-                    attendees: attendeesList,
-                    updatedAt: serverTimestamp()
-                });
+                const checkinPayload = selectedAttendee.isWalkin
+                    ? { sessionId, walkinName: selectedAttendee.name }
+                    : { sessionId, attendeeCode: selectedAttendee.code };
+                const result = await submitPublicCheckin(checkinPayload);
+                const attendee = result.data.attendee;
+                const checkinTime = attendee.checkinTime;
 
-                // Save to localStorage
+                if (selectedAttendee.isWalkin) {
+                    attendeesList.push(attendee);
+                } else {
+                    const idx = attendeesList.findIndex(item => item.code === attendee.code);
+                    if (idx !== -1) attendeesList[idx] = attendee;
+                }
+
                 localStorage.setItem(`mhent_self_checkedin_${sessionId}`, JSON.stringify({
-                    name: selectedAttendee.name,
+                    name: attendee.name,
                     time: checkinTime
                 }));
-
-                showSuccess(selectedAttendee.name, checkinTime);
+                showSuccess(attendee.name, checkinTime);
             } catch (err) {
                 console.error("Check-in error:", err);
                 window.showToast("Lỗi Điểm Danh", err.message, "error");

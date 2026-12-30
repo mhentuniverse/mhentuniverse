@@ -4,13 +4,16 @@ const fs = require('fs');
 const path = require('path');
 
 // 1. CẤU HÌNH BƯU TÁ GMAIL / GOOGLE WORKSPACE SMTP CHÍNH CHỦ
-const transporter = nodemailer.createTransport({
-    service: 'gmail',
-    auth: {
-        user: 'mhent@mhentuniverse.com',
-        pass: 'jjlbdlgpnjnnmqjn'
+function createTransporter() {
+    const { SMTP_USER, SMTP_PASS } = process.env;
+    if (!SMTP_USER || !SMTP_PASS) {
+        throw new Error('SMTP_USER and SMTP_PASS environment variables must be configured.');
     }
-});
+    return nodemailer.createTransport({
+        service: 'gmail',
+        auth: { user: SMTP_USER, pass: SMTP_PASS }
+    });
+}
 
 let cachedToken = null;
 let tokenExpiry = 0;
@@ -408,7 +411,7 @@ module.exports = async (req, res) => {
         }
 
         // Gửi email qua Google Workspace SMTP chính chủ
-        await transporter.sendMail({
+        await createTransporter().sendMail({
             from: '"Miyazaki Haruto Entertainment" <noreply@mhentuniverse.com>',
             to: recipient,
             replyTo: 'support@mhentuniverse.com',

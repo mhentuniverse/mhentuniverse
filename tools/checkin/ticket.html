@@ -565,11 +565,13 @@
         import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
         import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
         import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
+        import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-functions.js";
 
         const firebaseConfig = window.firebaseConfig;
         const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
         const db = getFirestore(app);
         const auth = getAuth(app);
+        const functions = getFunctions(app);
 
         const urlParams = new URLSearchParams(window.location.search);
         const sessionId = urlParams.get('id');
@@ -605,23 +607,40 @@
             return Math.abs(hash).toString(36);
         }
 
-        // KIỂM TRA QUYỀN BAN TỔ CHỨC / ADMIN
-        function isCurrentUserOrganizer() {
+        const checkinAdminEmails = new Set([
+            'mhent@mhentuniverse.com',
+            'contact@mhentuniverse.com',
+            'miyazakiharuto.ent.co@gmail.com',
+            'tokugawasakura58@gmail.com'
+        ]);
+
+        function getActiveCheckinUser() {
+            return currentUser || (window.getMHEntUser && window.getMHEntUser()) || auth.currentUser;
+        }
+
+        function hasCheckinManagePermission() {
             if (!sessionData) return false;
-            if (sessionStorage.getItem('mhent_unlocked_' + sessionId) === '1') return true;
-            const activeUser = currentUser || (window.getMHEntUser && window.getMHEntUser()) || auth.currentUser;
-            if (!activeUser) return false;
-            const userEmail = (activeUser.email || '').toLowerCase();
-            const userUid = activeUser.uid || '';
-            const isAdmin = userEmail === 'mhent@mhentuniverse.com' ||
-                            userEmail === 'contact@mhentuniverse.com' ||
-                            userEmail === 'miyazakiharuto.ent.co@gmail.com' ||
-                            userEmail.endsWith('@mhentuniverse.com') ||
-                            (activeUser.role && String(activeUser.role).toLowerCase().includes('admin'));
-            const isOwner = (sessionData.createdByUid && sessionData.createdByUid === userUid) ||
-                            (sessionData.createdByEmail && sessionData.createdByEmail.toLowerCase() === userEmail);
-            const isManager = Array.isArray(sessionData.managers) && sessionData.managers.some(m => String(m).trim().toLowerCase() === userEmail);
-            return Boolean(isAdmin || isOwner || isManager);
+            const user = getActiveCheckinUser();
+            if (!user) return false;
+            const email = (user.email || '').trim().toLowerCase();
+            const isOwner = sessionData.createdByUid === user.uid ||
+                (sessionData.createdByEmail || '').trim().toLowerCase() === email;
+            const isManager = [sessionData.managers, sessionData.editors].some(list =>
+                Array.isArray(list) && list.some(item => String(item).trim().toLowerCase() === email)
+            );
+            return checkinAdminEmails.has(email) || isOwner || isManager;
+        }
+
+        function isSessionPinUnlocked() {
+            return sessionStorage.getItem('mhent_unlocked_' + sessionId) === '1' &&
+                Number(sessionStorage.getItem('mhent_grant_expiry_' + sessionId) || 0) > Date.now();
+        }
+
+        function isCurrentUserOrganizer() {
+            if (!hasCheckinManagePermission()) return false;
+            const user = getActiveCheckinUser();
+            const isAdmin = checkinAdminEmails.has((user?.email || '').trim().toLowerCase());
+            return isAdmin || isSessionPinUnlocked();
         }
 
         // THEO DÕI ĐĂNG NHẬP
@@ -1072,18 +1091,28 @@
                 window.showToast("Thông Báo", "Bạn đã đang ở Chế độ Ban Tổ Chức rồi!", "info");
                 return;
             }
-            if (!sessionData?.accessPin) {
+            if (!hasCheckinManagePermission()) {
+                window.showToast("Từ Chối Quyền Hạn", "PIN không thay thế quyền owner, co-host hoặc admin của phiên.", "error");
+                return;
+            }
+            const hasPin = sessionData?.hasPin === true ||
+                (typeof sessionData?.accessPin === 'string' && sessionData.accessPin.length > 0);
+            if (!hasPin) {
                 window.showToast("Chưa Thiết Lập PIN", "Phiên này không thiết lập mã PIN mở khóa. Vui lòng đăng nhập tài khoản Quản trị / Người tạo phiên!", "warning");
                 return;
             }
             const pin = await window.mhentPrompt("Mở Khóa Quyền Ban Tổ Chức", "Nhập mã PIN phiên để xem toàn bộ danh sách vé và in thẻ đeo:");
             if (!pin) return;
-            if (pin.trim() === sessionData.accessPin) {
+            try {
+                const verifyPin = httpsCallable(functions, 'verifyCheckinPin');
+                const result = await verifyPin({ sessionId, pin: pin.trim() });
                 sessionStorage.setItem('mhent_unlocked_' + sessionId, '1');
+                sessionStorage.setItem('mhent_grant_expiry_' + sessionId, String(result.data.expiresAt));
                 updateOrganizerUIState();
                 window.showToast("Mở Khóa Thành Công", "Đã bật Chế độ Ban Tổ Chức (Duyệt toàn bộ vé)", "success");
-            } else {
-                window.showToast("Sai Mã PIN", "Mã PIN không đúng, bạn không có quyền xem toàn bộ vé!", "error");
+            } catch (error) {
+                console.error("Check-in PIN verification failed:", error);
+                window.showToast("Không Thể Mở Khóa", error.message || "Mã PIN không đúng hoặc tài khoản không có quyền xem toàn bộ vé.", "error");
             }
         };
 

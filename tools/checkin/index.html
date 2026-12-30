@@ -652,7 +652,7 @@
                         </div>
                         <div class="form-group" style="margin-bottom: 0;">
                             <label class="form-label">Mã PIN Quản Lý (Tùy chọn)</label>
-                            <input type="text" id="input-session-pin" class="form-input" placeholder="Ví dụ: 1234 (4-6 số)" maxlength="6">
+                            <input type="password" id="input-session-pin" class="form-input" placeholder="PIN quản lý (4-6 số)" maxlength="6" inputmode="numeric" autocomplete="new-password" required>
                         </div>
                     </div>
 
@@ -677,17 +677,21 @@
 
     <script type="module">
         import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
-        import { getFirestore, collection, addDoc, getDocs, doc, deleteDoc, query, orderBy, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+        import { getFirestore, collection, addDoc, getDocs, doc, deleteDoc, query, orderBy, onSnapshot, serverTimestamp, where } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
         import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
+        import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-functions.js";
 
         const firebaseConfig = window.firebaseConfig;
         const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
         const db = getFirestore(app);
         const auth = getAuth(app);
+        const cloudFunctions = getFunctions(app);
+        const setCheckinPin = httpsCallable(cloudFunctions, 'setCheckinPin');
 
         let sessionsList = [];
         let currentUser = (window.getMHEntUser && window.getMHEntUser()) || null;
         let currentTab = 'ALL';
+        let sessionUnsubscribers = [];
 
         // AUTH
         onAuthStateChanged(auth, (user) => {
@@ -706,6 +710,7 @@
                     <button class="btn-login" style="background: var(--ci-accent); padding: 6px 16px; border-radius: 20px; font-size: 13px; font-weight: bold;" onclick="window.redirectToLogin()">Đăng nhập</button>
                 `;
             }
+            listenSessions();
             if (sessionsList.length > 0) filterSessions();
         });
 
@@ -717,13 +722,42 @@
 
         // LISTEN SESSIONS REALTIME
         function listenSessions() {
-            const q = collection(db, "mhent_checkin_sessions");
-            onSnapshot(q, (snapshot) => {
+            sessionUnsubscribers.forEach(unsubscribe => unsubscribe());
+            sessionUnsubscribers = [];
+
+            const sessionsRef = collection(db, "mhent_checkin_sessions");
+            const email = (currentUser?.email || '').trim().toLowerCase();
+            const isAdmin = [
+                'mhent@mhentuniverse.com',
+                'contact@mhentuniverse.com',
+                'miyazakiharuto.ent.co@gmail.com',
+                'tokugawasakura58@gmail.com'
+            ].includes(email);
+            const queries = isAdmin ? [sessionsRef] : [
+                query(sessionsRef, where('privacy', '==', 'PUBLIC'))
+            ];
+
+            if (!isAdmin && currentUser?.uid) {
+                queries.push(query(sessionsRef, where('createdByUid', '==', currentUser.uid)));
+            }
+            if (!isAdmin && email) {
+                queries.push(query(sessionsRef, where('createdByEmail', '==', email)));
+                queries.push(query(sessionsRef, where('managers', 'array-contains', email)));
+                queries.push(query(sessionsRef, where('editors', 'array-contains', email)));
+            }
+
+            const snapshotsByQuery = new Map();
+            const renderSessionsSnapshot = () => {
+                const uniqueDocs = new Map();
+                snapshotsByQuery.forEach(snapshot => {
+                    snapshot.forEach(docSnap => uniqueDocs.set(docSnap.id, docSnap));
+                });
+
                 sessionsList = [];
                 let totalAttendees = 0;
                 let totalCheckedIn = 0;
 
-                snapshot.forEach(docSnap => {
+                uniqueDocs.forEach(docSnap => {
                     const data = docSnap.data();
                     data.id = docSnap.id;
                     sessionsList.push(data);
@@ -742,9 +776,20 @@
 
                 document.getElementById('session-loading').style.display = 'none';
                 filterSessions();
-            }, (err) => {
-                console.error("Lỗi tải phiên:", err);
-                document.getElementById('session-loading').innerHTML = `<p style="color: red; font-weight: bold;">Lỗi kết nối: ${err.message}</p>`;
+            };
+
+            queries.forEach((sessionQuery, index) => {
+                const unsubscribe = onSnapshot(sessionQuery, snapshot => {
+                    snapshotsByQuery.set(index, snapshot);
+                    renderSessionsSnapshot();
+                }, err => {
+                    console.error("Lỗi tải phiên:", err);
+                    if (index === 0) {
+                        document.getElementById('session-loading').innerHTML =
+                            `<p style="color: red; font-weight: bold;">Lỗi kết nối: ${err.message}</p>`;
+                    }
+                });
+                sessionUnsubscribers.push(unsubscribe);
             });
         }
 
@@ -768,13 +813,24 @@
                 if (s.privacy !== 'PRIVATE') return true;
                 if (!currentUser) return false;
                 const isOwner = (s.createdByUid && s.createdByUid === userUid) || (s.createdByEmail && s.createdByEmail.toLowerCase() === userEmail);
-                const isManager = Array.isArray(s.managers) && s.managers.some(m => m.toLowerCase() === userEmail);
-                const isAdmin = userEmail.includes('admin') || userEmail.includes('mhentuniverse.com');
+                const isManager = [s.managers, s.editors].some(list =>
+                    Array.isArray(list) && list.some(email => String(email).trim().toLowerCase() === userEmail)
+                );
+                const isAdmin = [
+                    'mhent@mhentuniverse.com',
+                    'contact@mhentuniverse.com',
+                    'miyazakiharuto.ent.co@gmail.com',
+                    'tokugawasakura58@gmail.com'
+                ].includes(userEmail);
                 return isOwner || isManager || isAdmin;
             });
 
             const countMine = accessible.filter(s => (s.createdByUid && s.createdByUid === userUid) || (s.createdByEmail && s.createdByEmail.toLowerCase() === userEmail)).length;
-            const countShared = accessible.filter(s => Array.isArray(s.managers) && s.managers.some(m => m.toLowerCase() === userEmail) && s.createdByUid !== userUid).length;
+            const countShared = accessible.filter(s =>
+                [s.managers, s.editors].some(list =>
+                    Array.isArray(list) && list.some(email => String(email).trim().toLowerCase() === userEmail)
+                ) && s.createdByUid !== userUid
+            ).length;
 
             document.getElementById('count-tab-all').innerText = accessible.length;
             document.getElementById('count-tab-mine').innerText = countMine;
@@ -784,7 +840,11 @@
             if (currentTab === 'MINE') {
                 tabList = accessible.filter(s => (s.createdByUid && s.createdByUid === userUid) || (s.createdByEmail && s.createdByEmail.toLowerCase() === userEmail));
             } else if (currentTab === 'SHARED') {
-                tabList = accessible.filter(s => Array.isArray(s.managers) && s.managers.some(m => m.toLowerCase() === userEmail) && s.createdByUid !== userUid);
+                tabList = accessible.filter(s =>
+                    [s.managers, s.editors].some(list =>
+                        Array.isArray(list) && list.some(email => String(email).trim().toLowerCase() === userEmail)
+                    ) && s.createdByUid !== userUid
+                );
             }
 
             const finalList = tabList.filter(s => (s.title || '').toLowerCase().includes(query));
@@ -822,20 +882,28 @@
             }
         };
 
-        // CHECK DELETE PERMISSION (CREATOR & ADMIN ONLY)
+        // CHECK DELETE PERMISSION (CREATOR, CO-HOST & ADMIN)
         function canUserDeleteSession(s, user) {
             const activeUser = user || currentUser || (window.getMHEntUser && window.getMHEntUser()) || auth.currentUser;
             if (!activeUser || !s) return false;
             const userEmail = (activeUser.email || '').toLowerCase();
             const userUid = activeUser.uid || '';
-            const isAdmin = userEmail === 'mhent@mhentuniverse.com' ||
-                            userEmail === 'contact@mhentuniverse.com' ||
-                            userEmail === 'miyazakiharuto.ent.co@gmail.com' ||
-                            userEmail.endsWith('@mhentuniverse.com') ||
-                            (activeUser.role && String(activeUser.role).toLowerCase().includes('admin'));
+            const isAdmin = [
+                'mhent@mhentuniverse.com',
+                'contact@mhentuniverse.com',
+                'miyazakiharuto.ent.co@gmail.com',
+                'tokugawasakura58@gmail.com'
+            ].includes(userEmail);
             const isOwner = (s.createdByUid && s.createdByUid === userUid) ||
                             (s.createdByEmail && s.createdByEmail.toLowerCase() === userEmail);
-            return Boolean(isAdmin || isOwner);
+            const isManager = Array.isArray(s.managers) &&
+                s.managers.some(email => String(email).trim().toLowerCase() === userEmail);
+            const isEditor = Array.isArray(s.editors) &&
+                s.editors.some(email => String(email).trim().toLowerCase() === userEmail);
+            const pinUnlocked = sessionStorage.getItem('mhent_unlocked_' + s.id) === '1' &&
+                Number(sessionStorage.getItem('mhent_grant_expiry_' + s.id) || 0) > Date.now();
+            return Boolean((isAdmin || isOwner || isManager || isEditor) &&
+                (isAdmin || pinUnlocked));
         }
 
         // RENDER SESSIONS
@@ -968,6 +1036,16 @@
             ];
 
             try {
+                if (!auth.currentUser?.uid) {
+                    window.showToast("Cần Đăng Nhập", "Vui lòng đăng nhập để tạo phiên mẫu.", "warning");
+                    return;
+                }
+                const pin = await window.mhentPrompt("Thiết lập PIN phiên mẫu", "Nhập PIN quản lý gồm 4-6 chữ số:");
+                if (!pin) return;
+                if (!/^\d{4,6}$/.test(pin.trim())) {
+                    window.showToast("PIN Không Hợp Lệ", "PIN quản lý phải gồm 4-6 chữ số.", "warning");
+                    return;
+                }
                 window.showToast("Đang tạo...", "Đang khởi tạo phiên mẫu 10 người thử nghiệm...", "info");
                 const docRef = await addDoc(collection(db, "mhent_checkin_sessions"), {
                     title: "Phiên Test Mẫu: Đại Hội MHEnt Universe 2026",
@@ -977,13 +1055,16 @@
                     lateThreshold: "08:15",
                     attendees: mockAttendees,
                     privacy: "PUBLIC",
-                    accessPin: "2026",
-                    createdBy: currentUser?.displayName || 'Admin',
-                    createdByEmail: currentUser?.email || 'admin@mhentuniverse.com',
-                    createdByUid: currentUser?.uid || '',
+                    hasPin: false,
+                    createdBy: auth.currentUser.displayName || 'Admin',
+                    createdByEmail: (auth.currentUser.email || '').toLowerCase(),
+                    createdByUid: auth.currentUser.uid,
                     managers: [],
                     createdAt: serverTimestamp()
                 });
+                const pinResult = await setCheckinPin({ sessionId: docRef.id, pin: pin.trim() });
+                sessionStorage.setItem('mhent_unlocked_' + docRef.id, '1');
+                sessionStorage.setItem('mhent_grant_expiry_' + docRef.id, String(pinResult.data.expiresAt));
                 window.showToast("Thành công!", "Đã tạo phiên mẫu! Cậu có thể bấm mở Quản lý hoặc Quét QR ngay!", "success");
             } catch (err) {
                 window.showToast("Lỗi", err.message, "error");
@@ -1051,6 +1132,15 @@
             const managers = managersRaw ? managersRaw.split(',').map(e => e.trim().toLowerCase()).filter(Boolean) : [];
             const rawText = document.getElementById('input-attendees-text').value.trim();
 
+            if (!auth.currentUser?.uid) {
+                window.showToast("Cần Đăng Nhập", "Vui lòng đăng nhập để tạo phiên điểm danh.", "warning");
+                return;
+            }
+            if (!/^\d{4,6}$/.test(accessPin)) {
+                window.showToast("PIN Không Hợp Lệ", "PIN quản lý phải gồm 4-6 chữ số.", "warning");
+                return;
+            }
+
             const attendees = [];
             if (rawText) {
                 const lines = rawText.split('\n').filter(l => l.trim().length > 0);
@@ -1077,6 +1167,7 @@
             const submitBtn = document.getElementById('btn-submit-create');
             submitBtn.disabled = true;
             submitBtn.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i> Đang tạo...`;
+            let createdSessionId = '';
 
             try {
                 const docRef = await addDoc(collection(db, "mhent_checkin_sessions"), {
@@ -1087,18 +1178,28 @@
                     lateThreshold,
                     attendees,
                     privacy,
-                    accessPin,
+                    hasPin: false,
                     createdBy: auth.currentUser?.displayName || currentUser?.displayName || 'Admin',
                     createdByEmail: (auth.currentUser?.email || currentUser?.email || '').toLowerCase(),
                     createdByUid: auth.currentUser?.uid || currentUser?.uid || '',
                     managers,
                     createdAt: serverTimestamp()
                 });
+                createdSessionId = docRef.id;
+                const pinResult = await setCheckinPin({ sessionId: docRef.id, pin: accessPin });
+                sessionStorage.setItem('mhent_unlocked_' + docRef.id, '1');
+                sessionStorage.setItem('mhent_grant_expiry_' + docRef.id, String(pinResult.data.expiresAt));
 
                 closeCreateSessionModal();
                 window.showToast("Tạo Thành Công!", `Đã tạo phiên điểm danh [${title}]!`, "success");
                 window.location.href = `/tools/checkin/session.html?id=${docRef.id}`;
             } catch (err) {
+                if (createdSessionId) {
+                    console.error("Session was created but PIN setup failed:", err);
+                    window.showToast("PIN Chưa Được Lưu", "Phiên đã tạo. Hãy lưu PIN trong phần Cài đặt phiên.", "warning");
+                    window.location.href = `/tools/checkin/session.html?id=${createdSessionId}`;
+                    return;
+                }
                 submitBtn.disabled = false;
                 submitBtn.innerHTML = `<i class="fa-solid fa-check"></i> Khởi Tạo Phiên`;
                 window.showToast("Lỗi", err.message, "error");

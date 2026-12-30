@@ -1712,7 +1712,7 @@
                     </div>
                     <div>
                         <label style="display: block; font-size: 12.5px; font-weight: 800; margin-bottom: 6px;">Mã PIN Quản Lý (Mở khóa)</label>
-                        <input type="text" id="setting-pin" class="form-input" placeholder="Ví dụ: 2026" maxlength="6" style="width: 100%; box-sizing: border-box; padding: 8px 12px; border-radius: 8px; border: 1.5px solid var(--border-soft); background: var(--bg-canvas); color: var(--text-main);">
+                        <input type="password" id="setting-pin" class="form-input" placeholder="Để trống nếu không đổi PIN" maxlength="6" inputmode="numeric" style="width: 100%; box-sizing: border-box; padding: 8px 12px; border-radius: 8px; border: 1.5px solid var(--border-soft); background: var(--bg-canvas); color: var(--text-main);">
                     </div>
                 </div>
 
@@ -1955,25 +1955,66 @@
                 </tr>
             </table>`;
 
-        // KIỂM TRA QUYỀN TRUY CẬP (OWNER / MANAGERS / PIN / ADMIN)
+        const checkinAdminEmails = new Set([
+            'mhent@mhentuniverse.com',
+            'contact@mhentuniverse.com',
+            'miyazakiharuto.ent.co@gmail.com',
+            'tokugawasakura58@gmail.com'
+        ]);
+
+        function getActiveCheckinUser() {
+            return currentUser || (window.getMHEntUser && window.getMHEntUser()) || auth.currentUser;
+        }
+
+        function isCheckinAdmin(user) {
+            return checkinAdminEmails.has((user?.email || '').trim().toLowerCase());
+        }
+
+        function hasCheckinManagePermission(data, user) {
+            if (!data || !user) return false;
+            const userEmail = (user.email || '').trim().toLowerCase();
+            const isOwner = data.createdByUid === user.uid ||
+                (data.createdByEmail || '').trim().toLowerCase() === userEmail;
+            const isManager = [data.managers, data.editors].some(list =>
+                Array.isArray(list) && list.some(email => String(email).trim().toLowerCase() === userEmail)
+            );
+            return isCheckinAdmin(user) || isOwner || isManager;
+        }
+
+        function isCheckinOwner(data, user) {
+            if (!data || !user) return false;
+            const email = (user.email || '').trim().toLowerCase();
+            return data.createdByUid === user.uid ||
+                (email && (data.createdByEmail || '').trim().toLowerCase() === email);
+        }
+
+        function hasSessionPin(data) {
+            return data?.hasPin === true || (typeof data?.accessPin === 'string' && data.accessPin.length > 0);
+        }
+
+        function canSetInitialSessionPin(data, user) {
+            return !hasSessionPin(data) &&
+                (isCheckinAdmin(user) || isCheckinOwner(data, user));
+        }
+
+        function isSessionPinUnlocked() {
+            const expiresAt = Number(sessionStorage.getItem('mhent_grant_expiry_' + sessionId) || 0);
+            return sessionStorage.getItem('mhent_unlocked_' + sessionId) === '1' && expiresAt > Date.now();
+        }
+
+        async function verifySessionPin(pin) {
+            const verifyPin = httpsCallable(functions, 'verifyCheckinPin');
+            const result = await verifyPin({ sessionId, pin: String(pin).trim() });
+            sessionStorage.setItem('mhent_unlocked_' + sessionId, '1');
+            sessionStorage.setItem('mhent_grant_expiry_' + sessionId, String(result.data.expiresAt));
+        }
+
+        // PIN chỉ mở quyền quản lý khi tài khoản cũng là owner/co-host/admin.
         function checkAccessPermission(data, user) {
-            if (!data) return true;
+            if (!data) return false;
             if (data.privacy !== 'PRIVATE') return true;
-            if (sessionStorage.getItem('mhent_unlocked_' + sessionId) === '1') return true;
-
-            const userEmail = (user?.email || '').toLowerCase();
-            const userUid = user?.uid || '';
-
-            const isOwner = (data.createdByUid && data.createdByUid === userUid) ||
-                            (data.createdByEmail && data.createdByEmail.toLowerCase() === userEmail);
-            if (isOwner) return true;
-
-            const isManager = Array.isArray(data.managers) && data.managers.some(m => m.toLowerCase() === userEmail);
-            if (isManager) return true;
-
-            if (userEmail.includes('admin') || userEmail.includes('mhentuniverse.com')) return true;
-
-            return false;
+            if (!hasCheckinManagePermission(data, user)) return false;
+            return isCheckinAdmin(user) || isSessionPinUnlocked() || canSetInitialSessionPin(data, user);
         }
 
         function updateLockScreenState() {
@@ -1988,30 +2029,19 @@
 
         function canCurrentManageSession() {
             if (!sessionData) return false;
-            if (!sessionData.createdByUid && !sessionData.createdByEmail) return true;
-            if (sessionStorage.getItem('mhent_unlocked_' + sessionId) === '1') return true;
-            const activeUser = currentUser || (window.getMHEntUser && window.getMHEntUser()) || auth.currentUser;
-            if (!activeUser) return false;
-            const userEmail = (activeUser.email || '').toLowerCase();
-            const userUid = activeUser.uid || '';
-            const isAdmin = userEmail === 'mhent@mhentuniverse.com' ||
-                            userEmail === 'contact@mhentuniverse.com' ||
-                            userEmail === 'miyazakiharuto.ent.co@gmail.com' ||
-                            userEmail.endsWith('@mhentuniverse.com') ||
-                            (activeUser.role && String(activeUser.role).toLowerCase().includes('admin'));
-            const isOwner = (sessionData.createdByUid && sessionData.createdByUid === userUid) ||
-                            (sessionData.createdByEmail && sessionData.createdByEmail.toLowerCase() === userEmail);
-            const isManager = Array.isArray(sessionData.managers) && sessionData.managers.some(m => String(m).trim().toLowerCase() === userEmail);
-            return Boolean(isAdmin || isOwner || isManager);
+            const activeUser = getActiveCheckinUser();
+            if (!hasCheckinManagePermission(sessionData, activeUser)) return false;
+            return isCheckinAdmin(activeUser) || isSessionPinUnlocked();
         }
 
         function updateOwnerAdminControls() {
             const isAuthorized = canCurrentManageSession();
+            const canConfigureInitialPin = canSetInitialSessionPin(sessionData, getActiveCheckinUser());
             const btnDel = document.getElementById('btn-delete-session');
             const btnSettings = document.getElementById('btn-settings-session');
             const btnTitleEdit = document.getElementById('btn-title-edit-session');
             if (btnDel) btnDel.style.display = isAuthorized ? 'inline-flex' : 'none';
-            if (btnSettings) btnSettings.style.display = isAuthorized ? 'inline-flex' : 'none';
+            if (btnSettings) btnSettings.style.display = isAuthorized || canConfigureInitialPin ? 'inline-flex' : 'none';
             if (btnTitleEdit) btnTitleEdit.style.display = isAuthorized ? 'inline-flex' : 'none';
         }
 
@@ -2543,7 +2573,10 @@
             filterAttendees();
 
             if (canCurrentManageSession() && sessionData) {
-                updateDoc(sessionRef, { defaultSort: currentSort }).catch(e => console.warn(e));
+                updateDoc(sessionRef, { defaultSort: currentSort }).catch(error => {
+                    console.error("Save default sorting failed:", error);
+                    window.showToast("Lỗi Lưu Sắp Xếp", error.message || "Không thể lưu thứ tự sắp xếp.", "error");
+                });
             }
         };
 
@@ -2554,7 +2587,10 @@
             filterAttendees();
 
             if (canCurrentManageSession() && sessionData) {
-                updateDoc(sessionRef, { defaultSort: currentSort }).catch(e => console.warn(e));
+                updateDoc(sessionRef, { defaultSort: currentSort }).catch(error => {
+                    console.error("Save default sorting failed:", error);
+                    window.showToast("Lỗi Lưu Sắp Xếp", error.message || "Không thể lưu thứ tự sắp xếp.", "error");
+                });
             }
         };
 
@@ -3579,20 +3615,26 @@
         };
 
         // UNLOCK PRIVATE SESSION WITH PIN
-        window.handleUnlockWithPin = function(e) {
+        window.handleUnlockWithPin = async function(e) {
             e.preventDefault();
             const pinVal = (document.getElementById('input-lock-pin').value || '').trim();
-            if (!sessionData?.accessPin) {
+            const activeUser = getActiveCheckinUser();
+            if (!hasCheckinManagePermission(sessionData, activeUser)) {
+                window.showToast("Từ Chối Quyền Hạn", "PIN không thay thế quyền owner, co-host hoặc admin của phiên.", "error");
+                return;
+            }
+            if (!hasSessionPin(sessionData)) {
                 window.showToast("Không Có PIN", "Phiên này không thiết lập mã PIN dự phòng. Vui lòng liên hệ ban tổ chức để thêm email của bạn vào danh sách đồng quản lý!", "warning");
                 return;
             }
-            if (pinVal === sessionData.accessPin) {
-                sessionStorage.setItem('mhent_unlocked_' + sessionId, '1');
+            try {
+                await verifySessionPin(pinVal);
                 document.getElementById('lock-screen-overlay').style.display = 'none';
                 updateOwnerAdminControls();
                 window.showToast("Đã Mở Khóa!", "Xác thực mã PIN thành công. Chào mừng bạn vào phiên!", "success");
-            } else {
-                window.showToast("Sai Mã PIN", "Mã PIN không chính xác, vui lòng thử lại!", "error");
+            } catch (error) {
+                console.error("Check-in PIN verification failed:", error);
+                window.showToast("Không Thể Mở Khóa", error.message || "Mã PIN không chính xác, vui lòng thử lại.", "error");
                 document.getElementById('input-lock-pin').value = '';
                 document.getElementById('input-lock-pin').focus();
             }
@@ -3602,20 +3644,21 @@
         window.openSessionSettingsModal = async function() {
             if (!sessionData) return;
 
-            if (!canCurrentManageSession()) {
-                if (sessionData.accessPin) {
-                    const pin = await window.mhentPrompt("Mở Khóa Quản Lý Phiên", "Vui lòng nhập Mã PIN quản lý phiên để chỉnh sửa thông tin:");
-                    if (!pin) return;
-                    if (pin.trim() === sessionData.accessPin) {
-                        sessionStorage.setItem('mhent_unlocked_' + sessionId, '1');
-                        updateOwnerAdminControls();
-                        window.showToast("Đã Mở Khóa", "Mã PIN chính xác. Bạn có thể chỉnh sửa thông tin phiên!", "success");
-                    } else {
-                        window.showToast("Sai Mã PIN", "Mã PIN không đúng, bạn không có quyền sửa phiên này!", "error");
-                        return;
-                    }
-                } else {
-                    window.showToast("Từ Chối Quyền Hạn", "Chỉ người tạo phiên, ban tổ chức hoặc Admin mới có quyền chỉnh sửa phiên!", "warning");
+            const activeUser = getActiveCheckinUser();
+            if (!hasCheckinManagePermission(sessionData, activeUser)) {
+                window.showToast("Từ Chối Quyền Hạn", "Chỉ owner, co-host hoặc admin mới có thể quản lý phiên.", "warning");
+                return;
+            }
+            const canInitializePin = canSetInitialSessionPin(sessionData, activeUser);
+            if (!canInitializePin && !isCheckinAdmin(activeUser) && !isSessionPinUnlocked()) {
+                const pin = await window.mhentPrompt("Mở Khóa Quản Lý Phiên", "Vui lòng nhập PIN để xác thực quyền quản lý:");
+                if (!pin) return;
+                try {
+                    await verifySessionPin(pin);
+                    updateOwnerAdminControls();
+                } catch (error) {
+                    console.error("Check-in PIN verification failed:", error);
+                    window.showToast("Không Thể Mở Khóa", error.message || "PIN không đúng hoặc tài khoản không có quyền quản lý phiên.", "error");
                     return;
                 }
             }
@@ -3626,8 +3669,10 @@
             document.getElementById('setting-start-time').value = sessionData.startTime || '08:00';
             document.getElementById('setting-late-threshold').value = sessionData.lateThreshold || '08:15';
             document.getElementById('setting-privacy').value = sessionData.privacy || 'PUBLIC';
-            document.getElementById('setting-pin').value = sessionData.accessPin || '';
+            document.getElementById('setting-pin').value = '';
             document.getElementById('setting-managers').value = (sessionData.managers || []).join(', ');
+            document.getElementById('setting-managers').disabled =
+                !isCheckinAdmin(activeUser) && sessionData.createdByUid !== activeUser?.uid;
             document.getElementById('setting-default-sort').value = sessionData.defaultSort || 'DEFAULT';
             document.getElementById('setting-owner-display').innerText = `${sessionData.createdBy || 'Chủ tịch MHEnt'} (${sessionData.createdByEmail || 'admin@mhentuniverse.com'})`;
 
@@ -3656,6 +3701,20 @@
             const lateThreshold = document.getElementById('setting-late-threshold').value || '08:15';
             const privacy = document.getElementById('setting-privacy').value;
             const accessPin = document.getElementById('setting-pin').value.trim();
+            if (accessPin && !/^\d{4,6}$/.test(accessPin)) {
+                window.showToast("PIN Không Hợp Lệ", "PIN quản lý phải gồm 4-6 chữ số.", "warning");
+                return;
+            }
+            const activeUser = getActiveCheckinUser();
+            const isInitialPinSetup = canSetInitialSessionPin(sessionData, activeUser);
+            if (!canCurrentManageSession() && !isInitialPinSetup) {
+                window.showToast("Từ Chối Quyền Hạn", "Hãy xác thực PIN trước khi lưu thay đổi.", "error");
+                return;
+            }
+            if (isInitialPinSetup && !accessPin) {
+                window.showToast("Cần Thiết Lập PIN", "Hãy thiết lập PIN 4-6 chữ số để bắt đầu quản lý phiên.", "warning");
+                return;
+            }
             const managersRaw = document.getElementById('setting-managers').value.trim();
             const managers = managersRaw ? managersRaw.split(',').map(m => m.trim().toLowerCase()).filter(Boolean) : [];
             const defaultSort = document.getElementById('setting-default-sort').value || 'DEFAULT';
@@ -3665,6 +3724,11 @@
             btn.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i> Đang lưu...`;
 
             try {
+                if (accessPin) {
+                    const pinResult = await httpsCallable(functions, 'setCheckinPin')({ sessionId, pin: accessPin });
+                    sessionStorage.setItem('mhent_unlocked_' + sessionId, '1');
+                    sessionStorage.setItem('mhent_grant_expiry_' + sessionId, String(pinResult.data.expiresAt));
+                }
                 await updateDoc(sessionRef, {
                     title,
                     type,
@@ -3672,7 +3736,6 @@
                     startTime,
                     lateThreshold,
                     privacy,
-                    accessPin,
                     managers,
                     defaultSort
                 });

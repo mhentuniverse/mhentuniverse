@@ -20,6 +20,27 @@ Hệ thống được phát triển hoàn toàn thủ công (Vanilla) để đ�
 * **Backend / Database:** Firebase (Authentication, Firestore, Realtime Database, Storage)
 * **Hosting:** Vercel (Web) & GitHub (Source Code)
 
+### Cấu hình SMTP cho email
+
+Không lưu mật khẩu SMTP trong mã nguồn. Với Firebase Functions, cấu hình secrets trước khi deploy:
+
+```bash
+firebase functions:secrets:set SMTP_USER
+firebase functions:secrets:set SMTP_PASS
+```
+
+Với API chạy trên Vercel, khai báo `SMTP_USER` và `SMTP_PASS` trong Environment Variables của project.
+
+### Triển khai quyền Firestore và check-in
+
+Sau khi cập nhật, triển khai đồng thời Firestore rules và Cloud Functions:
+
+```bash
+firebase deploy --only firestore:rules,functions
+```
+
+PIN check-in được xác minh bằng Cloud Functions, lưu dưới dạng hash ở collection không cho client đọc và cấp quyền quản lý trong 12 giờ. Sau 5 lần nhập sai, tài khoản bị khóa thử PIN trong 15 phút. PIN cũ được chuyển sang lưu hash sau lần xác minh thành công đầu tiên. Hãy đổi/thu hồi SMTP credential cũ đã từng nằm trong mã nguồn và cấu hình secrets mới trước khi deploy.
+
 ## 🌐 Kết nối với chúng tớ
 Đừng quên ghé thăm và giao lưu với các cư dân của đa vũ trụ MHEnt nhé:
 * [Fanpage Chính Thức](https://www.facebook.com/mharuto.entertainment/)

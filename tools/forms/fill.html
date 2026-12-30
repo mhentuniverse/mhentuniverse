@@ -765,7 +765,7 @@
 
     <script type="module">
         import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
-        import { getFirestore, doc, getDoc, collection, addDoc, updateDoc, increment, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+        import { getFirestore, doc, getDoc, collection, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
         import { getAuth, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
         import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-functions.js";
 
@@ -1516,15 +1516,6 @@
 
                 // Save to Firestore responses collection
                 const docRef = await addDoc(collection(db, "mhent_form_responses"), submissionDoc);
-
-                // Update responses counter
-                try {
-                    await updateDoc(doc(db, "mhent_forms", formId), {
-                        responsesCount: increment(1)
-                    });
-                } catch (cErr) {
-                    console.log("Không thể tăng biến đếm:", cErr);
-                }
 
                 // GỬI EMAIL BẢN SAO CHO NGƯỜI ĐIỀN (NẾU CÓ EMAIL VÀ ĐỒNG Ý GỬI)
                 const shouldSendCopy = userWantsCopy && userEmail && userEmail.includes('@');

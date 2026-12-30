@@ -375,11 +375,14 @@
     <!-- FIREBASE MODULE -->
     <script type="module">
         import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
-        import { getFirestore, doc, getDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+        import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+        import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-functions.js";
 
         const firebaseConfig = window.firebaseConfig;
         const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
         const db = getFirestore(app);
+        const functions = getFunctions(app);
+        const registerGuest = httpsCallable(functions, 'registerCheckinGuest');
 
         const urlParams = new URLSearchParams(window.location.search);
         const sessionId = urlParams.get('id');
@@ -461,34 +464,18 @@
             btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Đang khởi tạo thẻ vé...`;
 
             try {
-                // Tạo mã khách duy nhất KM-xxxx
-                let guestCode = '';
-                let attempts = 0;
-                do {
-                    guestCode = `KM-${Math.floor(1000 + Math.random() * 9000)}`;
-                    attempts++;
-                } while (currentAttendees.some(a => a.code === guestCode) && attempts < 20);
-
-                const newAttendee = {
-                    id: `guest_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+                const result = await registerGuest({
+                    sessionId,
                     name: name,
-                    code: guestCode,
                     email: email,
                     phone: phone || '',
                     org: org,
                     role: role,
-                    notes: notes,
-                    checkedIn: false,
-                    isGuestRegistered: true,
-                    registeredAt: new Date().toISOString()
-                };
-
-                const updatedList = [...currentAttendees, newAttendee];
-                await updateDoc(sessionRef, {
-                    attendees: updatedList,
-                    updatedAt: serverTimestamp()
+                    notes
                 });
-                sessionData.attendees = updatedList;
+                const newAttendee = result.data.attendee;
+                const guestCode = newAttendee.code;
+                sessionData.attendees = [...currentAttendees, newAttendee];
 
                 // Tự động kích hoạt gửi Email Vé Điện Tử
                 try {

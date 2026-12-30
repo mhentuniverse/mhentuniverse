@@ -736,11 +736,14 @@
     <!-- FIREBASE MODULE SCRIPT -->
     <script type="module">
         import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
-        import { getFirestore, doc, updateDoc, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+        import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+        import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-functions.js";
 
         const firebaseConfig = window.firebaseConfig;
         const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
         const db = getFirestore(app);
+        const functions = getFunctions(app);
+        const submitCheckin = httpsCallable(functions, 'checkinPublicSession');
 
         const urlParams = new URLSearchParams(window.location.search);
         const sessionId = urlParams.get('id');
@@ -1105,31 +1108,13 @@
                 return;
             }
 
-            // Perform check-in
-            const now = new Date();
-            const timeStr = now.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-            
-            // Late calculation
-            let isLate = false;
-            if (sessionData && sessionData.lateThreshold) {
-                const [lh, lm] = sessionData.lateThreshold.split(':').map(Number);
-                const lateMin = lh * 60 + lm;
-                const curMin = now.getHours() * 60 + now.getMinutes();
-                if (curMin > lateMin) isLate = true;
-            }
-
-            attendee.checkedIn = true;
-            attendee.checkinTime = `${timeStr} ${now.toLocaleDateString('vi-VN')}`;
-            attendee.isLate = isLate;
-
             try {
-                await updateDoc(sessionRef, {
-                    attendees: attendeesList,
-                    updatedAt: serverTimestamp()
-                });
-
+                const result = await submitCheckin({ sessionId, attendeeCode: attendee.code });
+                const checkedInAttendee = result.data.attendee;
+                const attendeeIndex = attendeesList.findIndex(item => item.code === checkedInAttendee.code);
+                if (attendeeIndex !== -1) attendeesList[attendeeIndex] = checkedInAttendee;
                 playChime();
-                showSuccessPopup(attendee, false);
+                showSuccessPopup(checkedInAttendee, result.data.alreadyCheckedIn);
             } catch (err) {
                 console.error("Check-in error:", err);
                 window.showToast("Lỗi Kết Nối", "Lỗi kết nối khi điểm danh!", "error");
@@ -1207,25 +1192,16 @@
                 return;
             }
 
-            const now = new Date();
-            const timeStr = now.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-            const newAttendee = {
-                name,
-                code,
-                org: org || 'Khách vãng lai',
-                role: role,
-                checkedIn: true,
-                checkinTime: `${timeStr} ${now.toLocaleDateString('vi-VN')}`,
-                isLate: false
-            };
-
-            attendeesList.unshift(newAttendee);
-
             try {
-                await updateDoc(sessionRef, {
-                    attendees: attendeesList,
-                    updatedAt: serverTimestamp()
+                const result = await submitCheckin({
+                    sessionId,
+                    walkinName: name,
+                    walkinCode: code,
+                    walkinOrg: org || 'Khách vãng lai',
+                    walkinRole: role
                 });
+                const newAttendee = result.data.attendee;
+                attendeesList.unshift(newAttendee);
                 closeWalkinModal();
                 playChime();
                 showSuccessPopup(newAttendee, false);

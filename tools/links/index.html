@@ -1055,26 +1055,20 @@
 
             const email = (current.email || '').toLowerCase();
             const uid = current.uid || '';
-            const role = (current.role || '').toLowerCase();
 
-            // Admin: Full access
-            const isAdmin = 
-                email === 'mhent@mhentuniverse.com' ||
-                email === 'contact@mhentuniverse.com' ||
-                email === 'tokugawasakura58@gmail.com' ||
-                email === 'miyazakiharuto.ent.co@gmail.com' ||
-                email.endsWith('@mhentuniverse.com') ||
-                email.includes('admin') ||
-                role.includes('admin') ||
-                role.includes('boss') ||
-                role.includes('chủ tịch');
+            const isAdmin = [
+                'mhent@mhentuniverse.com',
+                'contact@mhentuniverse.com',
+                'tokugawasakura58@gmail.com',
+                'miyazakiharuto.ent.co@gmail.com'
+            ].includes(email);
 
             if (isAdmin) return true;
 
             // Owner: Can manage their own link
             if (item.createdByUid && uid && item.createdByUid === uid) return true;
-            if (item.createdByEmail && email && item.createdByEmail.toLowerCase() === email) return true;
-            if (item.createdBy && (item.createdBy === uid || item.createdBy.toLowerCase() === email)) return true;
+            if (item.createdByEmail && email && String(item.createdByEmail).toLowerCase() === email) return true;
+            if (item.createdBy && (item.createdBy === uid || String(item.createdBy).toLowerCase() === email)) return true;
 
             return false;
         }
@@ -1086,8 +1080,8 @@
             const uid = current.uid || '';
             return Boolean(
                 (item.createdByUid && uid && item.createdByUid === uid) ||
-                (item.createdByEmail && email && item.createdByEmail.toLowerCase() === email) ||
-                (item.createdBy && (item.createdBy === uid || item.createdBy.toLowerCase() === email))
+                (item.createdByEmail && email && String(item.createdByEmail).toLowerCase() === email) ||
+                (item.createdBy && (item.createdBy === uid || String(item.createdBy).toLowerCase() === email))
             );
         }
 
@@ -1275,7 +1269,12 @@
             const publicUntil = (mode === 'timed' && rawPublic) ? new Date(rawPublic).toISOString() : null;
             const expireAt = (mode === 'timed' && rawExpire) ? new Date(rawExpire).toISOString() : null;
 
-            const activeUser = activeCurrentUser || auth.currentUser || (window.getMHEntUser && window.getMHEntUser());
+            const isEdit = Boolean(editingLinkId);
+            if (!isEdit && !auth.currentUser?.uid) {
+                alert('Vui lòng đăng nhập để tạo liên kết và quản lý quyền sở hữu.');
+                return;
+            }
+            const activeUser = auth.currentUser || activeCurrentUser || (window.getMHEntUser && window.getMHEntUser());
 
             let payload = {
                 slug,
@@ -1293,7 +1292,6 @@
                 active: true
             };
 
-            const isEdit = Boolean(editingLinkId);
             if (isEdit) {
                 const existing = linksList.find(x => x.id === editingLinkId);
                 if (existing && !canManageLink(existing)) {

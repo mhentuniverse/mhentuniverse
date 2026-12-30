@@ -1,92 +1,283 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    // Helper functions
     function isAuthenticated() {
       return request.auth != null;
     }
 
-    function getUserEmail() {
-      return request.auth.token.email != null ? request.auth.token.email : '';
+    function authEmail() {
+      return isAuthenticated() ? request.auth.token.get('email', '') : '';
     }
 
     function isAdmin() {
+      return isAuthenticated() && authEmail() in [
+        'mhent@mhentuniverse.com',
+        'contact@mhentuniverse.com',
+        'miyazakiharuto.ent.co@gmail.com',
+        'tokugawasakura58@gmail.com'
+      ];
+    }
+
+    function owns(data) {
       return isAuthenticated() && (
-        getUserEmail() in ['mhent@mhentuniverse.com', 'contact@mhentuniverse.com', 'miyazakiharuto.ent.co@gmail.com', 'tokugawasakura58@gmail.com'] ||
-        getUserEmail().matches('(?i).*@mhentuniverse\\.com$') ||
-        getUserEmail().matches('(?i).*admin.*') ||
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-         'role' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
-         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role is string &&
-         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role.matches('(?i).*(admin|root|boss|chủ tịch).*'))
+        data.get('createdByUid', '') == request.auth.uid ||
+        data.get('creatorUid', '') == request.auth.uid ||
+        data.get('uploaderId', '') == request.auth.uid ||
+        data.get('userId', '') == request.auth.uid ||
+        (authEmail() != '' &&
+          (data.get('createdByEmail', '') == authEmail() ||
+           data.get('creatorEmail', '') == authEmail() ||
+           data.get('createdBy', '') == authEmail())) ||
+        data.get('createdBy', '') == request.auth.uid
       );
     }
 
-    function isSessionOwner(data) {
+    function ownerFieldsUnchanged() {
+      return request.resource.data.get('createdByUid', null) == resource.data.get('createdByUid', null) &&
+        request.resource.data.get('creatorUid', null) == resource.data.get('creatorUid', null) &&
+        request.resource.data.get('uploaderId', null) == resource.data.get('uploaderId', null) &&
+        request.resource.data.get('userId', null) == resource.data.get('userId', null) &&
+        request.resource.data.get('createdByEmail', null) == resource.data.get('createdByEmail', null) &&
+        request.resource.data.get('creatorEmail', null) == resource.data.get('creatorEmail', null) &&
+        request.resource.data.get('createdBy', null) == resource.data.get('createdBy', null);
+    }
+
+    function isCheckinOwner(data) {
       return isAuthenticated() && (
-        // Khớp UID người tạo
-        ('createdByUid' in data && data.createdByUid is string && data.createdByUid != '' && request.auth.uid == data.createdByUid) ||
-        // Khớp Email người tạo (không phân biệt hoa thường)
-        ('createdByEmail' in data && data.createdByEmail is string && data.createdByEmail != '' && getUserEmail() != '' && getUserEmail().matches('(?i)^' + data.createdByEmail + '$'))
+        data.get('createdByUid', '') == request.auth.uid ||
+        (authEmail() != '' && data.get('createdByEmail', '') == authEmail())
       );
     }
 
-    // 1. NGƯỜI DÙNG (users)
+    function isCheckinManager(data) {
+      return isAuthenticated() && (
+        (authEmail() != '' && data.get('managers', []) is list &&
+          data.get('managers', []).hasAny([authEmail()])) ||
+        (authEmail() != '' && data.get('editors', []) is list &&
+          data.get('editors', []).hasAny([authEmail()]))
+      );
+    }
+
+    function canManageCheckin(data) {
+      return isAdmin() || isCheckinOwner(data) || isCheckinManager(data);
+    }
+
+    function canReadCheckin(data) {
+      return data.get('privacy', 'PUBLIC') != 'PRIVATE' || canManageCheckin(data);
+    }
+
+    function checkinOwnerFieldsUnchanged() {
+      return request.resource.data.get('createdByUid', null) == resource.data.get('createdByUid', null) &&
+        request.resource.data.get('createdByEmail', null) == resource.data.get('createdByEmail', null);
+    }
+
+    function checkinSharingUnchanged() {
+      return request.resource.data.get('hasPin', false) == resource.data.get('hasPin', false) &&
+        (isAdmin() || isCheckinOwner(resource.data) ||
+          (request.resource.data.get('managers', []) == resource.data.get('managers', []) &&
+           request.resource.data.get('editors', []) == resource.data.get('editors', [])));
+    }
+
+    function hasCheckinGrant(sessionId) {
+      let grantPath = /databases/$(database)/documents/mhent_checkin_access/$(sessionId + '_' + request.auth.uid);
+      return isAuthenticated() && exists(grantPath) &&
+        get(grantPath).data.get('userId', '') == request.auth.uid &&
+        get(grantPath).data.get('sessionId', '') == sessionId &&
+        get(grantPath).data.get('expiresAt', request.time) > request.time;
+    }
+
+    function canManageCheckinWithPin(data, sessionId) {
+      return isAdmin() ||
+        (canManageCheckin(data) && hasCheckinGrant(sessionId));
+    }
+
+    function formExists(formId) {
+      return exists(/databases/$(database)/documents/mhent_forms/$(formId));
+    }
+
+    function ownsForm(formId) {
+      return isAuthenticated() && formExists(formId) &&
+        (
+          get(/databases/$(database)/documents/mhent_forms/$(formId)).data.get('creatorUid', '') == request.auth.uid ||
+          (authEmail() != '' &&
+            get(/databases/$(database)/documents/mhent_forms/$(formId)).data.get('creatorEmail', '') == authEmail())
+        );
+    }
+
+    function canCreateFormResponse() {
+      let formPath = /databases/$(database)/documents/mhent_forms/$(request.resource.data.formId);
+      let formData = get(formPath).data;
+      let settings = formData.get('settings', {});
+      return formExists(request.resource.data.formId) &&
+        formData.get('isActive', settings.get('isActive', true)) == true &&
+        (
+          (isAuthenticated() && request.resource.data.get('userId', '') == request.auth.uid) ||
+          (!isAuthenticated() &&
+            request.resource.data.get('userId', '') == 'guest' &&
+            settings.get('requireLogin', false) == false)
+        );
+    }
+
+    function checkinSessionExists(sessionId) {
+      return exists(/databases/$(database)/documents/mhent_checkin_sessions/$(sessionId));
+    }
+
+    function canManageCheckinWithPinById(sessionId) {
+      return isAdmin() ||
+        (isAuthenticated() && checkinSessionExists(sessionId) &&
+          canManageCheckinWithPin(
+            get(/databases/$(database)/documents/mhent_checkin_sessions/$(sessionId)).data,
+            sessionId
+          ));
+    }
+
     match /users/{userId} {
-      allow read: if true;
-      allow write: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      allow read: if isAdmin() || (isAuthenticated() && request.auth.uid == userId);
+      allow create: if isAdmin() ||
+        (isAuthenticated() && request.auth.uid == userId &&
+          request.resource.data.get('role', 'user') == 'user' &&
+          request.resource.data.get('isAdmin', false) == false &&
+          request.resource.data.get('admin', false) == false);
+      allow update: if isAdmin() ||
+        (isAuthenticated() && request.auth.uid == userId &&
+          request.resource.data.get('role', resource.data.get('role', 'user')) ==
+            resource.data.get('role', 'user') &&
+          request.resource.data.get('isAdmin', resource.data.get('isAdmin', false)) ==
+            resource.data.get('isAdmin', false) &&
+          request.resource.data.get('admin', resource.data.get('admin', false)) ==
+            resource.data.get('admin', false));
+      allow delete: if isAdmin();
     }
 
-    // 2. BIỂU MẪU (mhent_forms)
     match /mhent_forms/{formId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create: if isAdmin() ||
+        (isAuthenticated() && request.resource.data.get('creatorUid', '') == request.auth.uid);
+      allow update: if isAdmin() || (owns(resource.data) && ownerFieldsUnchanged());
+      allow delete: if isAdmin() || owns(resource.data);
     }
 
-    // 3. CÂU TRẢ LỜI BIỂU MẪU (mhent_form_responses)
     match /mhent_form_responses/{responseId} {
-      // Cho phép mọi người nộp bài và cho phép bảng tính Sheet đọc/sửa/xóa câu trả lời
-      allow read, write: if true;
+      allow read: if isAdmin() ||
+        (isAuthenticated() && resource.data.get('userId', '') == request.auth.uid) ||
+        ownsForm(resource.data.get('formId', ''));
+      allow create: if isAdmin() ||
+        (canCreateFormResponse() && !request.resource.data.keys().hasAny(['countedAt']));
+      allow update: if isAdmin() ||
+        ((isAuthenticated() && resource.data.get('userId', '') == request.auth.uid) ||
+          ownsForm(resource.data.get('formId', ''))) &&
+          request.resource.data.get('userId', '') == resource.data.get('userId', '') &&
+          request.resource.data.get('formId', '') == resource.data.get('formId', '') &&
+          request.resource.data.get('countedAt', null) == resource.data.get('countedAt', null);
+      allow delete: if isAdmin() ||
+        (isAuthenticated() && resource.data.get('userId', '') == request.auth.uid) ||
+        ownsForm(resource.data.get('formId', ''));
     }
 
-    // 4. PHIM & RẠP PHIM (movies, pending_movies, reports)
     match /movies/{movieId} {
-      allow read, write: if true;
-    }
-    match /pending_movies/{movieId} {
-      allow read, write: if true;
-    }
-    match /reports/{reportId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create: if isAdmin() || owns(request.resource.data);
+      allow update: if isAdmin() || (owns(resource.data) && ownerFieldsUnchanged());
+      allow delete: if isAdmin() || owns(resource.data);
     }
 
-    // 5. NHẬT KÝ, CHIẾN DỊCH MAIL & HỆ THỐNG (logs, mail_campaigns, system, system_settings)
+    match /ratings/{ratingId} {
+      allow read: if isAdmin() ||
+        (isAuthenticated() && resource.data.get('userId', '') == request.auth.uid);
+      allow create: if isAdmin() ||
+        (isAuthenticated() && request.resource.data.get('userId', '') == request.auth.uid &&
+          request.resource.data.get('score', 0) is number &&
+          request.resource.data.get('score', 0) >= 1 &&
+          request.resource.data.get('score', 0) <= 5);
+      allow update: if isAdmin() ||
+        (isAuthenticated() && resource.data.get('userId', '') == request.auth.uid &&
+          request.resource.data.get('userId', '') == request.auth.uid &&
+          request.resource.data.get('movieId', '') == resource.data.get('movieId', '') &&
+          request.resource.data.get('score', 0) is number &&
+          request.resource.data.get('score', 0) >= 1 &&
+          request.resource.data.get('score', 0) <= 5);
+      allow delete: if isAdmin() ||
+        (isAuthenticated() && resource.data.get('userId', '') == request.auth.uid);
+    }
+
+    match /pending_movies/{movieId} {
+      allow read: if isAdmin() || owns(resource.data);
+      allow create: if isAdmin() ||
+        (isAuthenticated() && request.resource.data.get('uploaderId', '') == request.auth.uid);
+      allow update: if isAdmin() || (owns(resource.data) && ownerFieldsUnchanged());
+      allow delete: if isAdmin() || owns(resource.data);
+    }
+
+    match /reports/{reportId} {
+      allow read: if isAdmin() || owns(resource.data);
+      allow create: if isAdmin() ||
+        (isAuthenticated() && request.resource.data.get('userId', '') == request.auth.uid);
+      allow update: if isAdmin() || (owns(resource.data) && ownerFieldsUnchanged());
+      allow delete: if isAdmin() || owns(resource.data);
+    }
+
     match /logs/{logId} {
-      allow read, write: if true;
+      allow read, write: if isAdmin();
     }
+
     match /mail_campaigns/{campaignId} {
-      allow read, write: if true;
+      allow read, write: if isAdmin();
     }
+
     match /system/{docId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow write: if isAdmin();
     }
+
     match /system_settings/{settingId} {
       allow read: if true;
       allow write: if isAdmin();
     }
 
-    // 6. ĐIỂM DANH & CHECK-IN (mhent_checkin_sessions, mhent_checkin_logs)
     match /mhent_checkin_sessions/{sessionId} {
-      // Cho phép đọc, tạo, cập nhật, xóa (phân quyền chỉ Admin & Chủ tạo phiên xóa được kiểm soát chặt chẽ tại tầng giao diện/ứng dụng SSO)
-      allow read, write: if true;
-    }
-    match /mhent_checkin_logs/{logId} {
-      allow read, write: if true;
+      allow read: if canReadCheckin(resource.data);
+      allow create: if isAdmin() ||
+        (isAuthenticated() && request.resource.data.get('createdByUid', '') == request.auth.uid &&
+          request.resource.data.get('hasPin', false) == false &&
+          !request.resource.data.keys().hasAny(['accessPin']));
+      allow update: if isAdmin() ||
+        (canManageCheckinWithPin(resource.data, sessionId) &&
+          checkinOwnerFieldsUnchanged() && checkinSharingUnchanged() &&
+          !request.resource.data.keys().hasAny(['accessPin']));
+      allow delete: if canManageCheckinWithPin(resource.data, sessionId);
     }
 
-    // 7. CỔNG LIÊN KẾT RÚT GỌN THÔNG MINH (mhent_links - MHEnt Gateway / SmartLinks)
+    match /mhent_checkin_logs/{logId} {
+      allow read: if canManageCheckinWithPinById(resource.data.get('sessionId', ''));
+      allow create: if canManageCheckinWithPinById(request.resource.data.get('sessionId', ''));
+      allow update, delete: if canManageCheckinWithPinById(resource.data.get('sessionId', ''));
+    }
+
+    match /mhent_checkin_secrets/{sessionId} {
+      allow read, write: if false;
+    }
+
+    match /mhent_checkin_access/{grantId} {
+      allow read, write: if false;
+    }
+
+    match /mhent_checkin_pin_attempts/{attemptId} {
+      allow read, write: if false;
+    }
+
     match /mhent_links/{linkId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create: if isAdmin() ||
+        (isAuthenticated() && request.resource.data.get('createdByUid', '') == request.auth.uid);
+      allow update: if isAdmin() ||
+        (owns(resource.data) && ownerFieldsUnchanged()) ||
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['clickCount']) &&
+          request.resource.data.get('clickCount', 0) == resource.data.get('clickCount', 0) + 1);
+      allow delete: if isAdmin() || owns(resource.data);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

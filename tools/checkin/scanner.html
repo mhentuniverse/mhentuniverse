@@ -481,11 +481,13 @@
         import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
         import { getFirestore, doc, getDoc, updateDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
         import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
+        import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-functions.js";
 
         const firebaseConfig = window.firebaseConfig;
         const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
         const db = getFirestore(app);
         const auth = getAuth(app);
+        const functions = getFunctions(app);
 
         const urlParams = new URLSearchParams(window.location.search);
         const sessionId = urlParams.get('id');
@@ -493,7 +495,8 @@
         let sessionData = null;
         let attendees = [];
         let currentUser = null;
-        let isUnlocked = sessionStorage.getItem('mhent_unlocked_' + sessionId) === '1';
+        let isUnlocked = sessionStorage.getItem('mhent_unlocked_' + sessionId) === '1' &&
+            Number(sessionStorage.getItem('mhent_grant_expiry_' + sessionId) || 0) > Date.now();
         let cameraStarted = false;
         let html5QrCode = null;
         let currentFacingMode = "environment"; // Cam sau
@@ -564,27 +567,40 @@
             btn.innerHTML = `<i class="fa-solid fa-volume-${soundEnabled ? 'high' : 'xmark'}"></i> Âm Thanh: ${soundEnabled ? 'BẬT' : 'TẮT'}`;
         };
 
+        const checkinAdminEmails = new Set([
+            'mhent@mhentuniverse.com',
+            'contact@mhentuniverse.com',
+            'miyazakiharuto.ent.co@gmail.com',
+            'tokugawasakura58@gmail.com'
+        ]);
+
+        function hasCheckinManagePermission() {
+            if (!sessionData || !currentUser) return false;
+            const email = (currentUser.email || '').trim().toLowerCase();
+            const isOwner = sessionData.createdByUid === currentUser.uid ||
+                (sessionData.createdByEmail || '').trim().toLowerCase() === email;
+            const isManager = [sessionData.managers, sessionData.editors].some(list =>
+                Array.isArray(list) && list.some(item => String(item).trim().toLowerCase() === email)
+            );
+            return checkinAdminEmails.has(email) || isOwner || isManager;
+        }
+
+        function hasSessionPin() {
+            return sessionData?.hasPin === true ||
+                (typeof sessionData?.accessPin === 'string' && sessionData.accessPin.length > 0);
+        }
+
         function checkAccessAndStart() {
             if (!sessionData) return;
-            if (sessionData.privacy === 'PRIVATE') {
-                const userEmail = (currentUser?.email || '').toLowerCase();
-                const userUid = currentUser?.uid || '';
-                const isOwner = (sessionData.createdByUid && sessionData.createdByUid === userUid) || (sessionData.createdByEmail && sessionData.createdByEmail.toLowerCase() === userEmail);
-                const isManager = Array.isArray(sessionData.managers) && sessionData.managers.some(m => m.toLowerCase() === userEmail);
-                const isAdmin = userEmail.includes('admin') || userEmail.includes('mhentuniverse.com');
-                const unlocked = isUnlocked || isOwner || isManager || isAdmin;
-
-                const overlay = document.getElementById('scanner-lock-overlay');
-                if (!unlocked) {
-                    if (overlay) overlay.style.display = 'flex';
-                    return;
-                } else {
-                    if (overlay) overlay.style.display = 'none';
-                }
-            } else {
-                const overlay = document.getElementById('scanner-lock-overlay');
-                if (overlay) overlay.style.display = 'none';
+            const userEmail = (currentUser?.email || '').trim().toLowerCase();
+            const isAdmin = checkinAdminEmails.has(userEmail);
+            const allowed = hasCheckinManagePermission() && (isAdmin || isUnlocked);
+            const overlay = document.getElementById('scanner-lock-overlay');
+            if (!allowed) {
+                if (overlay) overlay.style.display = 'flex';
+                return;
             }
+            if (overlay) overlay.style.display = 'none';
 
             if (!cameraStarted) {
                 cameraStarted = true;
@@ -1013,23 +1029,31 @@
         };
 
         // UNLOCK SCANNER WITH PIN
-        window.handleScannerUnlock = function(e) {
+        window.handleScannerUnlock = async function(e) {
             e.preventDefault();
             const pin = (document.getElementById('scanner-pin-input').value || '').trim();
-            if (!sessionData?.accessPin) {
+            if (!hasCheckinManagePermission()) {
+                window.showToast("Từ Chối Quyền Hạn", "PIN không thay thế quyền owner, co-host hoặc admin của phiên.", "error");
+                return;
+            }
+            if (!hasSessionPin()) {
                 window.showToast("Không Có Mã PIN", "Phiên này không thiết lập mã PIN dự phòng!", "warning");
                 return;
             }
-            if (pin === sessionData.accessPin) {
+            try {
+                const verifyPin = httpsCallable(functions, 'verifyCheckinPin');
+                const result = await verifyPin({ sessionId, pin });
                 isUnlocked = true;
                 sessionStorage.setItem('mhent_unlocked_' + sessionId, '1');
+                sessionStorage.setItem('mhent_grant_expiry_' + sessionId, String(result.data.expiresAt));
                 document.getElementById('scanner-lock-overlay').style.display = 'none';
                 if (!cameraStarted) {
                     cameraStarted = true;
                     startCamera();
                 }
-            } else {
-                window.showToast("Sai Mã PIN", "Mã PIN không đúng! Vui lòng thử lại.", "error");
+            } catch (error) {
+                console.error("Check-in PIN verification failed:", error);
+                window.showToast("Không Thể Mở Khóa", error.message || "Mã PIN không đúng! Vui lòng thử lại.", "error");
                 document.getElementById('scanner-pin-input').value = '';
                 document.getElementById('scanner-pin-input').focus();
             }

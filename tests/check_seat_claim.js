@@ -7,7 +7,11 @@ function walk(dir){
   list.forEach(file => {
     const fp = path.join(dir, file);
     const stat = fs.statSync(fp);
-    if(stat && stat.isDirectory()) results = results.concat(walk(fp));
+    if(stat && stat.isDirectory()) {
+      if (!['node_modules', '.git', 'dist', 'build', 'release-builds'].includes(file)) {
+        results = results.concat(walk(fp));
+      }
+    }
     else results.push(fp);
   });
   return results;
@@ -44,11 +48,11 @@ else {
 }
 
 // Extra assertions
-const indexHas = Object.keys(report).some(p => p.includes('/game/chess/index.html') || p.includes('/game/xiangqi/index.html'));
-const playHas = Object.keys(report).some(p => p.includes('/game/chess/play.html') || p.includes('/game/xiangqi/play.html'));
+const indexHas = Object.keys(report).some(p => p === 'game/chess/index.html' || p === 'game/xiangqi/index.html');
+const playHas = Object.keys(report).some(p => p === 'game/chess/play.html' || p === 'game/xiangqi/play.html');
 
 console.log('\nSummary:');
 console.log('  index contains update calls: ' + (indexHas ? 'YES' : 'NO'));
 console.log('  play contains update calls: ' + (playHas ? 'YES' : 'NO'));
 
-process.exit(indexHas ? 2 : 0);
+process.exit(indexHas || !playHas ? 1 : 0);
