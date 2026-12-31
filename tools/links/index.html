@@ -913,12 +913,14 @@
     <script type="module">
         import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
         import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
-        import { getAuth, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
+        import { getAuth, signOut, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
+        import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-functions.js";
 
         const firebaseConfig = window.firebaseConfig;
         const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
         const db = getFirestore(app);
         const auth = getAuth(app);
+        const functions = getFunctions(app);
 
         let currentSelectedMode = 'direct';
         let currentCreatorTab = 'quick';
@@ -1025,8 +1027,43 @@
         let activeCurrentUser = null;
         let editingLinkId = null;
         let activeFeedFilter = 'all';
+        let authBridgePromise = null;
+
+        async function ensureFirebaseUser() {
+            if (auth.currentUser) return auth.currentUser;
+
+            const idToken = window.getMHEntAuthToken && window.getMHEntAuthToken();
+            if (!idToken) return null;
+
+            if (!authBridgePromise) {
+                authBridgePromise = (async () => {
+                    const exchangeToken = httpsCallable(functions, 'exchangeMHEntAuthToken');
+                    const response = await exchangeToken({ idToken });
+                    const customToken = response.data && response.data.customToken;
+                    if (typeof customToken !== 'string' || !customToken) {
+                        throw new Error('Firebase did not return a sign-in token.');
+                    }
+                    const credential = await signInWithCustomToken(auth, customToken);
+                    activeCurrentUser = credential.user;
+                    return credential.user;
+                })().finally(() => {
+                    authBridgePromise = null;
+                });
+            }
+
+            return authBridgePromise;
+        }
 
         onAuthStateChanged(auth, async (user) => {
+            if (!user && window.getMHEntAuthToken && window.getMHEntAuthToken()) {
+                try {
+                    await ensureFirebaseUser();
+                    return;
+                } catch (error) {
+                    console.error('Unable to restore Firebase sign-in from MHEnt ID:', error);
+                }
+            }
+
             activeCurrentUser = user || (window.getMHEntUser && window.getMHEntUser());
             const btnTheme = document.getElementById('btn-theme-toggle');
             if (activeCurrentUser) {
@@ -1270,11 +1307,21 @@
             const expireAt = (mode === 'timed' && rawExpire) ? new Date(rawExpire).toISOString() : null;
 
             const isEdit = Boolean(editingLinkId);
-            if (!isEdit && !auth.currentUser?.uid) {
+            let firebaseUser = auth.currentUser;
+            if (!isEdit && !firebaseUser) {
+                try {
+                    firebaseUser = await ensureFirebaseUser();
+                } catch (error) {
+                    console.error('Unable to authenticate before creating a link:', error);
+                    alert('Phiên đăng nhập chưa đồng bộ với Firebase. Hãy đăng xuất rồi đăng nhập lại, sau đó thử lại nhé.');
+                    return;
+                }
+            }
+            if (!isEdit && !firebaseUser?.uid) {
                 alert('Vui lòng đăng nhập để tạo liên kết và quản lý quyền sở hữu.');
                 return;
             }
-            const activeUser = auth.currentUser || activeCurrentUser || (window.getMHEntUser && window.getMHEntUser());
+            const activeUser = firebaseUser || activeCurrentUser || (window.getMHEntUser && window.getMHEntUser());
 
             let payload = {
                 slug,

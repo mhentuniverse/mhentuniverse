@@ -348,6 +348,10 @@ window.getMHEntUser = function() {
     return window.syncMHEntSessionCookie();
 };
 
+window.getMHEntAuthToken = function() {
+    return getMHEntAuthTokenCookie() || localStorage.getItem('mhent_app_token');
+};
+
 window.mhentLogout = async function() {
     try {
         const { getAuth, signOut } = await import("https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js");
