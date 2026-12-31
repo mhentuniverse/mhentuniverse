@@ -914,13 +914,11 @@
         import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
         import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
         import { getAuth, signOut, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
-        import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-functions.js";
 
         const firebaseConfig = window.firebaseConfig;
         const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
         const db = getFirestore(app);
         const auth = getAuth(app);
-        const functions = getFunctions(app);
 
         let currentSelectedMode = 'direct';
         let currentCreatorTab = 'quick';
@@ -1037,11 +1035,21 @@
 
             if (!authBridgePromise) {
                 authBridgePromise = (async () => {
-                    const exchangeToken = httpsCallable(functions, 'exchangeMHEntAuthToken');
-                    const response = await exchangeToken({ idToken });
-                    const customToken = response.data && response.data.customToken;
+                    const response = await fetch('/api/exchange-mhent-auth-token', {
+                        method: 'POST',
+                        headers: {
+                            'Authorization': `Bearer ${idToken}`,
+                            'Content-Type': 'application/json'
+                        },
+                        body: '{}'
+                    });
+                    const result = await response.json().catch(() => ({}));
+                    if (!response.ok) {
+                        throw new Error(result.error || `Authentication bridge failed (${response.status}).`);
+                    }
+                    const customToken = result.customToken;
                     if (typeof customToken !== 'string' || !customToken) {
-                        throw new Error('Firebase did not return a sign-in token.');
+                        throw new Error('Authentication bridge did not return a sign-in token.');
                     }
                     const credential = await signInWithCustomToken(auth, customToken);
                     activeCurrentUser = credential.user;
@@ -1057,8 +1065,7 @@
         onAuthStateChanged(auth, async (user) => {
             if (!user && window.getMHEntAuthToken && window.getMHEntAuthToken()) {
                 try {
-                    await ensureFirebaseUser();
-                    return;
+                    user = await ensureFirebaseUser();
                 } catch (error) {
                     console.error('Unable to restore Firebase sign-in from MHEnt ID:', error);
                 }

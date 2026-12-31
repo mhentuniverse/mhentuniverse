@@ -31,6 +31,10 @@ firebase functions:secrets:set SMTP_PASS
 
 Với API chạy trên Vercel, khai báo `SMTP_USER` và `SMTP_PASS` trong Environment Variables của project.
 
+### MHEnt ID cho Smart Gateway (Vercel)
+
+Gateway dùng Firebase Admin SDK qua `/api/exchange-mhent-auth-token` để đồng bộ phiên MHEnt ID với Firebase Authentication. Trong Vercel, cấu hình `FIREBASE_SERVICE_ACCOUNT` bằng JSON của service account thuộc project `mhentuniverse`. Lưu credential trong Environment Variables, không commit vào repository; sau khi thêm biến, redeploy project Vercel.
+
 ### Triển khai quyền Firestore và check-in
 
 Sau khi cập nhật, triển khai đồng thời Firestore rules và Cloud Functions:

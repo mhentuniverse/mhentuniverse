@@ -10,24 +10,6 @@ const SMTP_USER = defineSecret("SMTP_USER");
 const SMTP_PASS = defineSecret("SMTP_PASS");
 const mailFunctions = functions.runWith({ secrets: [SMTP_USER, SMTP_PASS] });
 
-exports.exchangeMHEntAuthToken = functions.https.onCall(async (data) => {
-    const idToken = typeof data?.idToken === "string" ? data.idToken : "";
-    if (!idToken) {
-        throw new functions.https.HttpsError("invalid-argument", "A Firebase ID token is required.");
-    }
-
-    let decodedToken;
-    try {
-        decodedToken = await admin.auth().verifyIdToken(idToken, true);
-    } catch (error) {
-        console.warn("MHEnt auth token exchange rejected:", error.code || error.message);
-        throw new functions.https.HttpsError("unauthenticated", "The MHEnt sign-in session has expired. Please sign in again.");
-    }
-
-    const customToken = await admin.auth().createCustomToken(decodedToken.uid);
-    return { customToken };
-});
-
 function createTransporter() {
     const user = SMTP_USER.value();
     const pass = SMTP_PASS.value();
